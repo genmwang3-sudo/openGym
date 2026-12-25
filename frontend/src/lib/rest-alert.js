@@ -48,17 +48,19 @@ export function buildCues(cues) {
     .map(c => ({ dt: Math.round(c.dt), title: c.title }))
 }
 
-export function buildRestAlert({ at, title, countdownTitle, totalSec, accent, sound = true, classic = false, tone = null, vibrate = true, alarmBuzz = false, lightScreen = true, cues = null, countdown = true, now = Date.now() } = {}) {
+export function buildRestAlert({ at, title, body = null, countdownTitle, totalSec, accent, sound = true, classic = false, tone = null, vibrate = true, alarmBuzz = false, lightScreen = true, cues = null, countdown = true, now = Date.now() } = {}) {
   if (typeof at !== 'number' || !(at > now)) return null
   // Settings → Sound (#306): one of lib/sound.js REST_SOUNDS; without one, `classic` decides, as before.
   // 'u:<hash>': a sound of one's own (lib/user-sounds.js), which the native side plays from its file.
   const kind = Object.hasOwn(REST_SOUNDS, tone) || /^u:[0-9a-f]{64}$/.test(tone || '') ? tone : classic === true ? 'classic' : 'chime'
   const totalMs = Math.max(1000, Math.round((totalSec > 0 ? totalSec : (at - now) / 1000) * 1000))
   const colors = accentColors(accent)
+  const cleanBody = typeof body === 'string' && body.trim() ? body.trim() : null
   return {
     id: REST_ALERT_ID,
     channelId: vibrate ? REST_CHANNEL_ID : REST_QUIET_CHANNEL_ID,
     title: title || t('Rest’s over. Next set!'),
+    ...(cleanBody ? { body: cleanBody } : {}),
     countdownTitle: countdownTitle || t('Rest'),
     pause: t('Pause'),
     resume: t('Resume'),
@@ -118,7 +120,7 @@ const restPlugin = () => pluginP || (pluginP = (async () => {
 export function armRestAlert(at, opts = {}) {
   if (!MOBILE) return Promise.resolve(false)
   const mine = ++token
-  const alert = buildRestAlert({ at, title: opts.title, countdownTitle: opts.countdownTitle, totalSec: opts.totalSec, accent: opts.accent, sound: opts.sound, classic: opts.classic === true, tone: opts.tone, vibrate: opts.vibrate !== false, alarmBuzz: !!opts.alarmBuzz, lightScreen: opts.lightScreen !== false, cues: opts.cues, countdown: opts.countdown !== false })
+  const alert = buildRestAlert({ at, title: opts.title, body: opts.body, countdownTitle: opts.countdownTitle, totalSec: opts.totalSec, accent: opts.accent, sound: opts.sound, classic: opts.classic === true, tone: opts.tone, vibrate: opts.vibrate !== false, alarmBuzz: !!opts.alarmBuzz, lightScreen: opts.lightScreen !== false, cues: opts.cues, countdown: opts.countdown !== false })
   if (!alert) return Promise.resolve(false)
   // Outside the chain and never awaited: the alarm, its tone and the alarm buzz do not need the
   // notification permission, and a dialog left open while the phone is put away must not hold
@@ -238,6 +240,26 @@ export function setRestAccent(key) {
     const p = await restPlugin()
     if (p) await p.RestAlert.setAccent({ accent, ink })
   })
+}
+
+/** Sends a non-localOnly notification for a paired watch (Honor Watch Fit 6, Android only). */
+export async function notifyWatchNative({ title, body = null, vibrate = true, id = 43 } = {}) {
+  if (!MOBILE) return false
+  try {
+    if ((await nativePlatform()) !== 'android') return false
+    const p = await restPlugin()
+    if (!p?.RestAlert?.notifyWatch) return false
+    const cleanBody = typeof body === 'string' && body.trim() ? body.trim() : null
+    const res = await p.RestAlert.notifyWatch({
+      id,
+      title: title || t('Rest’s over. Next set!'),
+      ...(cleanBody ? { body: cleanBody } : {}),
+      vibrate: vibrate !== false,
+    })
+    return !!res?.shown
+  } catch {
+    return false
+  }
 }
 
 // The notification permission is asked once, the first time a rest starts. The answer is kept:

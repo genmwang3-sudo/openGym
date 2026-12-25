@@ -7,7 +7,8 @@ import { api } from '../lib/api.js'
 import { t } from '../lib/i18n.js'
 import { deviceId } from '../lib/push.js'
 import { MOBILE } from '../lib/mobile.js'
-import { armRestAlert, bindNativeRest, disarmRestAlert, holdRestAlert, toneNative } from '../lib/rest-alert.js'
+import { armRestAlert, bindNativeRest, disarmRestAlert, holdRestAlert, notifyWatchNative, toneNative } from '../lib/rest-alert.js'
+import { readBleHrPrefs } from '../lib/ble-hr.ts'
 import { useStore } from './useStore.js'
 import { REST_MAX } from '../lib/duration.js'
 import { accentValue } from '../lib/accent.js'
@@ -277,6 +278,9 @@ const runRest = (set, get) => {
         endTone(snd, endSound, tm.endsAt)
         alertBuzz([200, 100, 200]); get().flashTimer()
         cues.restOver()
+        if (MOBILE && readBleHrPrefs().watchNotice !== false) {
+          notifyWatchNative({ title: t('Rest’s over. Next set!'), vibrate: st.vibrate !== false }).catch(() => {})
+        }
       }
       // The toast stays even when the rest ran out while the app was hidden: a guest, or anyone
       // without push permission, gets no notification, and a countdown that silently vanishes

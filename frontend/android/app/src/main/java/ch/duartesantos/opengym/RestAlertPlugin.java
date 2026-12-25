@@ -16,7 +16,8 @@ import com.getcapacitor.annotation.CapacitorPlugin;
  * Usage from JS:
  *   import { registerPlugin } from '@capacitor/core';
  *   const RestAlert = registerPlugin('RestAlert');
- *   await RestAlert.schedule({ id, at, title, sound, tone, classic, vibrate, lightScreen, channelId, visibility, importance, localOnly });
+ *   await RestAlert.schedule({ id, at, title, body, sound, tone, classic, vibrate, lightScreen, channelId, visibility, importance, localOnly });
+ *   await RestAlert.notifyWatch({ title, body, vibrate, id });   // { shown }
  *   await RestAlert.cancel({ id });
  *   await RestAlert.buzz({ pattern: [200, 100, 200] });   // navigator.vibrate's shape, as an alarm
  *   await RestAlert.speak({ text, lang, rate, pitch, voice, flush });   // a spoken cue, music ducks (SpeechCue)
@@ -25,6 +26,9 @@ import com.getcapacitor.annotation.CapacitorPlugin;
  */
 @CapacitorPlugin(name = "RestAlert")
 public class RestAlertPlugin extends Plugin {
+    // 41 is the countdown card and 42 the rest-over alert: a notice for the watch replaces neither,
+    // so one asked for under either of those ids goes out under this one.
+    private static final int WATCH_NOTICE_ID = 43;
     private static RestAlertPlugin instance;
     // Started to stopped is when the page is visible (document.hidden flips with it), so it is
     // when the page's own countdown plays the end of a rest.
@@ -83,6 +87,8 @@ public class RestAlertPlugin extends Plugin {
                 call.getString("plus", "+ 15s"),
                 call.getString("skip", "Skip")
         );
+        // The line under the alert's title for the watch: the set after the rest.
+        String body = call.getString("body", null);
         RestAlert.schedule(
                 ctx.getApplicationContext(),
                 at,
@@ -102,9 +108,34 @@ public class RestAlertPlugin extends Plugin {
                 // Timed holds that run themselves: the alerts after this one, and whether this one
                 // shows the rest's countdown card (a count-in or a hold does not).
                 cuesOf(call),
-                !Boolean.FALSE.equals(call.getBoolean("countdown", Boolean.TRUE))
+                !Boolean.FALSE.equals(call.getBoolean("countdown", Boolean.TRUE)),
+                body
         );
         call.resolve();
+    }
+
+    /**
+     * A notice on the watch (RestAlert.postWatchNotice). With no body of its own it carries the
+     * workout card's line about the set after the rest.
+     */
+    @PluginMethod
+    public void notifyWatch(PluginCall call) {
+        Context ctx = getContext();
+        if (ctx == null) {
+            call.reject("no context");
+            return;
+        }
+        Context app = ctx.getApplicationContext();
+        String title = call.getString("title", "openGym");
+        if (title == null || title.trim().isEmpty()) title = "openGym";
+        String resolved = RestAlert.resolveNotificationBody(app, call.getString("body", null));
+        boolean vibrate = !Boolean.FALSE.equals(call.getBoolean("vibrate", Boolean.TRUE));
+        int id = (int) number(call, "id", WATCH_NOTICE_ID);
+        if (id == RestAlert.COUNTDOWN_ID || id == RestAlert.NOTIFICATION_ID) id = WATCH_NOTICE_ID;
+        boolean shown = RestAlert.postWatchNotice(app, id, title, resolved, vibrate);
+        JSObject res = new JSObject();
+        res.put("shown", shown);
+        call.resolve(res);
     }
 
     /**

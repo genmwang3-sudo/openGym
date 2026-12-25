@@ -34,6 +34,7 @@ export const PAGES = {
   // The Garmin link (docs/GARMIN.md, views/GarminSettings.jsx): the phone apps only.
   // The Android app: the Wear OS watch app is its own package next to it (views/WearSettings.jsx).
   wear: { title: 'Wear OS watch', icon: 'watch', tint: 'var(--grey)', mod: 'watch', parent: 'watches', kw: 'wear os wearos galaxy watch pixel watch samsung oneplus ticwatch fossil pair pairing connect sync wrist' },
+  'ble-hr': { title: 'Bluetooth heart rate', icon: 'heart', tint: 'var(--red)', mod: 'watch', parent: 'watches', kw: 'bluetooth ble heart rate honor watch fit broadcast strap armband sensor pulse' },
   garmin: { title: 'Garmin', icon: 'watch', tint: 'var(--blue)', mod: 'watch', parent: 'watches', kw: 'garmin connect iq forerunner fenix epix venu vivoactive instinct enduro marq watch pair' },
   zepp: { title: 'Zepp OS watch', icon: 'watch', tint: 'var(--orange)', mod: 'watch' },
   data: { title: 'Data & backup', icon: 'folder', tint: 'var(--blue)' },
@@ -73,7 +74,7 @@ export const ROOT_GROUPS = [
   { ids: ['data', 'about'] },
 ]
 
-export const WATCH_PAGES = ['watch', 'wear', 'garmin', 'zepp']
+export const WATCH_PAGES = ['watch', 'wear', 'garmin', 'zepp', 'ble-hr']
 
 /** Whether a page has its own row on the root: Zepp sits inside Watches wherever Watches is. */
 export const onRoot = (page, ctx) => pageVisible(page, ctx) && !(page === 'zepp' && pageVisible('watches', ctx))
@@ -102,6 +103,7 @@ export function pageVisible(page, ctx) {
   if (page === 'watch') return !!ctx.ios
   // The Android app only. Every build has the page: the F-Droid one says why it has no watch link.
   if (page === 'wear') return !!ctx.mobile && !!ctx.android && !ctx.demo
+  if (page === 'ble-hr') return !!ctx.mobile && !!ctx.android && !ctx.demo
   // The Garmin link lives in the phone apps (Connect IQ Mobile SDK); the page says when a build has none.
   if (page === 'garmin') return !!ctx.mobile && !ctx.demo
   // A Zepp OS watch reaches openGym through a server (lib/watch-relay.js). Signed in, the page pairs
@@ -361,6 +363,10 @@ export const SEARCH = [
   { page: 'zepp', title: 'Connect to my server', net: true, icon: 'cloud', tint: 'var(--indigo)', kw: 'zepp server connect', when: c => !c.user },
   // Garmin
   { page: 'garmin', title: 'Send workouts to the watch', icon: 'watch', tint: 'var(--grey)', kw: 'garmin send workouts watch' },
+  // Bluetooth heart rate (Android)
+  { page: 'ble-hr', title: 'Use during workouts', icon: 'heart', tint: 'var(--red)', mod: 'watch', kw: 'bluetooth ble heart rate honor watch fit broadcast sensor', when: c => c.mobile && c.android && !c.demo },
+  { page: 'ble-hr', title: 'Rest alerts on watch', icon: 'bell', tint: 'var(--orange)', mod: 'watch', kw: 'rest alert notification watch honor fit next exercise', when: c => c.mobile && c.android && !c.demo },
+  { page: 'ble-hr', title: 'Test watch alert', icon: 'bolt', tint: 'var(--blue)', mod: 'watch', kw: 'test watch alert notification honor fit', when: c => c.mobile && c.android && !c.demo },
   // Gym reminder: the page's own rule (pageVisible), since the search only asks about the parent.
   { page: 'gym', title: 'Only between certain hours', icon: 'clock', tint: 'var(--purple)', kw: 'gym reminder hours window quiet', when: c => c.mobile && c.gymReminder !== false },
   // Live widget (Lock Screen, Dynamic Island, Android notification, the strip in the workout)

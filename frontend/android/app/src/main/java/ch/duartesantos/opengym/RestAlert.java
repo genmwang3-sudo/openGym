@@ -56,6 +56,9 @@ public final class RestAlert {
     private static boolean lastVibrate = true;
     private static boolean lastAlarmBuzz = false;
     private static String lastChannel = CHANNEL_ID;
+    // The alert's own line under its title (the set after the rest). loadLast reads it back from
+    // disk in a process that was started by the countdown or a button, which has only the default.
+    private static String lastBody = "";
     // Whether the last* fields above hold the page's settings in this process. A process that was
     // started by a notification button or the countdown (the page asleep or gone) has only the
     // defaults, which ring the chime even with Sound off (#1709): loadLast reads them from disk.
@@ -108,6 +111,19 @@ public final class RestAlert {
     public static void schedule(Context ctx, long at, int id, String title, boolean sound, String tone, boolean vibrate,
                                 boolean alarmBuzz, String channelId, String visibility, String importance,
                                 boolean localOnly, String countdownTitle, long totalMs, String cues, boolean countdown) {
+        schedule(ctx, at, id, title, sound, tone, vibrate, alarmBuzz, channelId, visibility, importance, localOnly,
+                countdownTitle, totalMs, cues, countdown, null);
+    }
+
+    /**
+     * `body` (may be empty): the line under the alert's title, the set after the rest, for the
+     * watch: it mirrors the phone's notifications and shows only what they say
+     * (resolveNotificationBody).
+     */
+    public static void schedule(Context ctx, long at, int id, String title, boolean sound, String tone, boolean vibrate,
+                                boolean alarmBuzz, String channelId, String visibility, String importance,
+                                boolean localOnly, String countdownTitle, long totalMs, String cues, boolean countdown,
+                                String body) {
         alarmBuzz = vibrate && alarmBuzz;
         channelId = channelFor(channelId, vibrate);
         Intent intent = alarmIntent(ctx);
@@ -123,6 +139,7 @@ public final class RestAlert {
         intent.putExtra("localOnly", localOnly);
         intent.putExtra("at", at);
         intent.putExtra("cues", cues == null ? "" : cues);
+        intent.putExtra("body", body == null ? "" : body);
         bookedAt = at;
         PendingIntent pi = PendingIntent.getBroadcast(ctx, id, intent, FLAGS);
         AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
@@ -146,9 +163,10 @@ public final class RestAlert {
         lastVibrate = vibrate;
         lastAlarmBuzz = alarmBuzz;
         lastChannel = channelId;
+        lastBody = body == null ? "" : body;
         lastCues = cues == null ? "" : cues;
         haveLast = true;
-        remember(ctx, title, sound, tone, vibrate, alarmBuzz, channelId, visibility, importance, localOnly, countdownTitle);
+        remember(ctx, title, sound, tone, vibrate, alarmBuzz, channelId, visibility, importance, localOnly, countdownTitle, body);
         if (countdown) startCountdown(ctx, at, totalMs, countdownTitle);
         else stopCountdown(ctx);
     }
@@ -158,7 +176,8 @@ public final class RestAlert {
      * the set with the page asleep or the process gone, and it should sound like the page's own.
      */
     private static void remember(Context ctx, String title, boolean sound, String tone, boolean vibrate, boolean alarmBuzz,
-                                 String channelId, String visibility, String importance, boolean localOnly, String countdownTitle) {
+                                 String channelId, String visibility, String importance, boolean localOnly, String countdownTitle,
+                                 String body) {
         try {
             JSONObject o = new JSONObject();
             o.put("title", title == null ? "" : title);
@@ -171,6 +190,7 @@ public final class RestAlert {
             o.put("importance", importance == null ? "high" : importance);
             o.put("localOnly", localOnly);
             o.put("countdownTitle", countdownTitle == null ? "" : countdownTitle);
+            o.put("body", body == null ? "" : body);
             o.put("pause", labPause);
             o.put("resume", labResume);
             o.put("minus", labMinus);
@@ -196,6 +216,7 @@ public final class RestAlert {
             lastVibrate = o.optBoolean("vibrate", lastVibrate);
             lastAlarmBuzz = o.optBoolean("alarmBuzz", lastAlarmBuzz);
             lastChannel = o.optString("channelId", lastChannel);
+            lastBody = o.optString("body", lastBody);
             haveLast = true;
         } catch (Exception ignored) { /* the defaults stay */ }
     }
@@ -217,7 +238,8 @@ public final class RestAlert {
         schedule(ctx, at, NOTIFICATION_ID, title.isEmpty() ? fallbackTitle : title, o.optBoolean("sound", true),
                 o.optString("tone", "chime"), o.optBoolean("vibrate", true), o.optBoolean("alarmBuzz", false),
                 o.optString("channelId", CHANNEL_ID), o.optString("visibility", "public"), o.optString("importance", "high"),
-                o.optBoolean("localOnly", false), o.optString("countdownTitle", "Rest"), totalMs, "", true);
+                o.optBoolean("localOnly", false), o.optString("countdownTitle", "Rest"), totalMs, "", true,
+                o.optString("body", ""));
     }
 
     /** Whether the alert booked now has more after it (a chain of holds that run themselves). */
@@ -335,6 +357,7 @@ public final class RestAlert {
         intent.putExtra("channelId", lastChannel);
         intent.putExtra("at", at);
         intent.putExtra("cues", lastCues);
+        intent.putExtra("body", lastBody);
         intent.putExtra("fromCountdown", true);
         new Thread(() -> fire(ctx, intent), "opengym-rest").start();
     }
@@ -479,6 +502,21 @@ public final class RestAlert {
         } catch (Exception ignored) { /* */ }
     }
 
+    /**
+     * The text under an alert's title, for the watch (an Honor Watch Fit 6 mirrors the phone's
+     * notifications and shows only what they say): the line the page gave, else the workout
+     * card's own about the set after the rest (WorkoutNotification.upNext). Null when there is
+     * nothing to say: the alert then goes out as it did before. Nothing here may throw: a rest
+     * is not lost over its text.
+     */
+    static String resolveNotificationBody(Context ctx, String explicitBody) {
+        try {
+            if (explicitBody != null && !explicitBody.trim().isEmpty()) return explicitBody;
+            if (ctx != null && WorkoutNotification.active(ctx)) return WorkoutNotification.upNext(ctx);
+        } catch (Exception ignored) { /* the alert goes out without its line */ }
+        return null;
+    }
+
     @SuppressWarnings("deprecation")
     private static boolean showNotification(Context ctx, Intent intent, boolean alarmBuzz) {
         String title = intent.getStringExtra("title");
@@ -504,12 +542,54 @@ public final class RestAlert {
                 .setVisibility(visibility)
                 .setColor(lastAccent)
                 .setContentIntent(openApp(ctx));
+        // The watch shows only what the notification says: the set after the rest, whole
+        // (BigTextStyle keeps all of it once the card is open).
+        String body = resolveNotificationBody(ctx, intent.getStringExtra("body"));
+        if (body != null && !body.isEmpty()) b.setContentText(body).setStyle(new Notification.BigTextStyle().bigText(body));
         // Android 8+ takes the vibration from the channel; before that, from the notification.
         if (vibrate) b.setVibrate(VIBRATE);
         if (Build.VERSION.SDK_INT >= 26) b.setOnlyAlertOnce(false);
         else b.setPriority(Notification.PRIORITY_HIGH);
         if (localOnly) b.setLocalOnly(true);
         try {
+            nm.notify(id, b.build());
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * A notice for the watch (an Honor Watch Fit 6 mirrors the phone's notifications, and shows
+     * only what they say): a rest that ended with the page in front, where fire() posts nothing,
+     * a change of exercise, or the page's own test of the watch (RestAlertPlugin.notifyWatch).
+     * Never local-only, which would keep it on the phone. The countdown card is local-only, and
+     * is not touched here.
+     *
+     * Returns whether it went out. The channel carries the vibration, as for the rest's end.
+     */
+    @SuppressWarnings("deprecation")
+    public static boolean postWatchNotice(Context ctx, int id, String title, String body, boolean vibrate) {
+        try {
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return false;
+            if (Build.VERSION.SDK_INT >= 24 && !nm.areNotificationsEnabled()) return false;
+            String channelId = channelFor(CHANNEL_ID, vibrate);
+            ensureChannel(ctx, nm, channelId, NotificationManager.IMPORTANCE_HIGH, Notification.VISIBILITY_PUBLIC, vibrate);
+            Notification.Builder b = Build.VERSION.SDK_INT >= 26
+                    ? new Notification.Builder(ctx, channelId)
+                    : new Notification.Builder(ctx);
+            b.setSmallIcon(R.drawable.ic_stat_dumbbell)
+                    .setContentTitle(title == null || title.isEmpty() ? "openGym" : title)
+                    .setWhen(System.currentTimeMillis())
+                    .setShowWhen(true)
+                    .setAutoCancel(true)
+                    .setVisibility(Notification.VISIBILITY_PUBLIC)
+                    .setContentIntent(openApp(ctx))
+                    .setColor(lastAccent);
+            if (body != null && !body.isEmpty()) b.setContentText(body).setStyle(new Notification.BigTextStyle().bigText(body));
+            if (Build.VERSION.SDK_INT >= 26) b.setOnlyAlertOnce(false);
+            else b.setPriority(Notification.PRIORITY_HIGH);
             nm.notify(id, b.build());
             return true;
         } catch (Exception e) {
@@ -625,6 +705,7 @@ public final class RestAlert {
         // The chain's alerts are relative to this end, so a rest paused or lengthened on the card
         // moves them with it.
         intent.putExtra("cues", lastCues);
+        intent.putExtra("body", lastBody);
         bookedAt = at;
         PendingIntent pi = PendingIntent.getBroadcast(ctx, NOTIFICATION_ID, intent, FLAGS);
         AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);

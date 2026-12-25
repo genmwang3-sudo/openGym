@@ -265,6 +265,13 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Shows how long is left in the rest between sets." />
         </service>
+        <!-- A BLE heart rate sensor during a workout (BleHeartRateService): holds the connection
+             and its readings while the app is in the background. connectedDevice: that is what
+             it is. Never exported; started by the page (BleHeartRatePlugin) only. -->
+        <service
+            android:name=".BleHeartRateService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
 
         <!-- The background check before a nudge or a reminder (NudgeCheckJob): asks the paired
              server whether the day was trained elsewhere. Run by JobScheduler only; persisted
@@ -429,6 +436,17 @@
          normal permission, no prompt; a phone without NFC still installs the app. -->
     <uses-permission android:name="android.permission.NFC" />
     <uses-feature android:name="android.hardware.nfc" android:required="false" />
+    <!-- BLE heart rate (Settings, a strap or a watch). Android 12+ asks BLUETOOTH_SCAN and
+         BLUETOOTH_CONNECT at runtime; the scan is neverForLocation, since no place comes of it.
+         Before 12 the legacy Bluetooth permissions, and the scan results count as location, so
+         the fine-location permission above (asked for by BleHeartRatePlugin) is what it needs.
+         Bluetooth LE is optional: a phone without it still installs the app. -->
+    <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" tools:targetApi="s" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-feature android:name="android.hardware.bluetooth_le" android:required="false" />
 
     <!-- Whether the Health Connect app is there, on Android 13 and lower. -->
     <queries>

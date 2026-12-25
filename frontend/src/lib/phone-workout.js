@@ -28,6 +28,7 @@ import { MOBILE, nativePlatform } from './mobile.js'
 import { sanitizeHr, cleanSamples } from './heart-rate.js'
 import { isSideSet } from './workout-model.ts'
 import { plannedType } from './health-connect.js'
+import { createBleWorkoutAdapter, readBleHrPrefs, onBleHrPrefs } from './ble-hr.ts'
 
 /** A workout older than this when the page first sees it gets no fresh session (only a recovered one). */
 export const FRESH_START_MS = 10 * 60e3
@@ -181,9 +182,16 @@ export function noteRest(rests, prev, next, now = Date.now()) {
 let pluginP = null
 // Inside an object: a Capacitor plugin proxy answers `then` (lib/rest-alert.js, the Coach hang #42).
 const phonePlugin = () => pluginP || (pluginP = (async () => {
-  if (!MOBILE || (await nativePlatform()) !== 'ios') return null
-  const { registerPlugin } = await import('@capacitor/core')
-  return { PW: registerPlugin('PhoneWorkout') }
+  if (!MOBILE) return null
+  const platform = await nativePlatform()
+  if (platform === 'ios') {
+    const { registerPlugin } = await import('@capacitor/core')
+    return { PW: registerPlugin('PhoneWorkout'), mode: 'ios' }
+  }
+  if (platform === 'android') {
+    return { PW: createBleWorkoutAdapter(), mode: 'ble' }
+  }
+  return null
 })().catch(() => null))
 
 /**
@@ -223,12 +231,24 @@ export async function startPhoneWorkout ({ useStore, useUI, apply, watch }) {
   try { supported = !!(await p.PW.status())?.supported } catch { supported = false }
   if (!supported) return () => {}
 
-  let healthOn = false, offHealth = () => {}
-  try {
-    const hs = await import('./health-sync.js')
-    healthOn = !!(await hs.loadHealth())?.on
-    offHealth = hs.onHealthChange(h => { if (!!h?.on !== healthOn) { healthOn = !!h?.on; evaluate() } })
-  } catch { /* no Apple Health here */ }
+  const bleMode = p.mode === 'ble'
+  const bleOn = () => {
+    const pr = readBleHrPrefs()
+    return !!(pr.enabled && pr.address)
+  }
+  let healthOn = bleMode ? bleOn() : false, offHealth = () => {}
+  if (bleMode) {
+    offHealth = onBleHrPrefs(() => {
+      const next = bleOn()
+      if (next !== healthOn) { healthOn = next; evaluate() }
+    })
+  } else {
+    try {
+      const hs = await import('./health-sync.js')
+      healthOn = !!(await hs.loadHealth())?.on
+      offHealth = hs.onHealthChange(h => { if (!!h?.on !== healthOn) { healthOn = !!h?.on; evaluate() } })
+    } catch { /* no Apple Health here */ }
+  }
 
   // The running session: { wid, start } or null. The rests of its workout, kept across a reload.
   let running = null
@@ -295,10 +315,10 @@ export async function startPhoneWorkout ({ useStore, useUI, apply, watch }) {
       } catch { /* nothing to recover */ }
     }
     if (running && A?.id !== running.wid) { await stop(true); return evaluateNow() }
-    const info = await watchInfo()
+    const info = bleMode ? {} : await watchInfo()
     const plan = phoneSessionPlan({
       supported, healthOn, S, now: Date.now(),
-      watch: info, watchClaimed: !!(A?.id && watch?.claimed?.(A.id)), running: !!running,
+      watch: info, watchClaimed: bleMode ? false : !!(A?.id && watch?.claimed?.(A.id)), running: !!running,
     })
     if (!plan.run) {
       // The watch took it, or Apple Health went off: the phone's session goes, unsaved.
@@ -360,4 +380,4 @@ export async function startPhoneWorkout ({ useStore, useUI, apply, watch }) {
 }
 
 // Test seams.
-export function _setPhonePluginForTest (plugin) { pluginP = Promise.resolve(plugin ? { PW: plugin } : null); latest = null }
+export function _setPhonePluginForTest (plugin, mode = 'ios') { pluginP = Promise.resolve(plugin ? { PW: plugin, mode } : null); latest = null }

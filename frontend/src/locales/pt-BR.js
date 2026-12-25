@@ -4576,4 +4576,26 @@ export const PT_BR_OVERRIDES = {
   "For rehab and control work: stop in the position on every rep. 0 is off.": "Para reabilitação e trabalho controlado: fique na posição em cada repetição. 0 desliga.",
 }
 
-export default { ...pt, ...PT_BR_OVERRIDES }
+export default { ...pt, ...PT_BR_OVERRIDES,
+  // --- Honor Watch Fit 6 & BLE heart rate ---
+  "Bluetooth heart rate": "Bluetooth heart rate",
+  "Use during workouts": "Use during workouts",
+  "Rest alerts on watch": "Rest alerts on watch",
+  "Sends the next exercise and target to your watch when a rest ends.": "Sends the next exercise and target to your watch when a rest ends.",
+  "Test watch alert": "Test watch alert",
+  "Sent test alert to watch": "Sent test alert to watch",
+  "Notifications are off for openGym.": "Notifications are off for openGym.",
+  "Turn on heart rate broadcast on your Honor Watch Fit 6 before starting a workout.": "Turn on heart rate broadcast on your Honor Watch Fit 6 before starting a workout.",
+  "Saved sensor": "Saved sensor",
+  "Nearby sensors": "Nearby sensors",
+  "Scan for sensors": "Scan for sensors",
+  "Stop scan": "Stop scan",
+  "Forget device": "Forget device",
+  "Bluetooth permission is needed to scan for sensors.": "Bluetooth permission is needed to scan for sensors.",
+  "Could not start Bluetooth scan. Turn Bluetooth on and try again.": "Could not start Bluetooth scan. Turn Bluetooth on and try again.",
+  "Connected to {0}": "Connected to {0}",
+  "Saved {0}. Turn on heart rate broadcast on your watch when you start.": "Saved {0}. Turn on heart rate broadcast on your watch when you start.",
+  "Could not reach {0}. Make sure heart rate broadcast is on.": "Could not reach {0}. Make sure heart rate broadcast is on.",
+  "Heart rate sensor · {0} dBm": "Heart rate sensor · {0} dBm",
+  "Up next: Bench Press · 80 kg × 8": "Up next: Bench Press · 80 kg × 8",
+}

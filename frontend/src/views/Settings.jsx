@@ -102,6 +102,7 @@ import { pathBefore } from '../lib/nav.js'
 import WatchSettingsPage from './WatchSettings.jsx'
 import GarminSettingsPage from './GarminSettings.jsx'
 import WearSettingsPage from './WearSettings.jsx'
+import BleHeartRateSettingsPage from './BleHeartRateSettings.jsx'
 import IntegrationsPage from './Integrations.jsx'
 import ApiTokensPage from './ApiTokens.jsx'
 import MyTrainerPage from './MyTrainer.jsx'
@@ -520,6 +521,7 @@ export default function Settings({ page = null, find = null, via = null, entryKe
     about: () => 'v' + __APP_VERSION__,
     watch: () => '',
     wear: () => '',
+    'ble-hr': () => '',
     garmin: () => '',
     zepp: () => '',
   }
@@ -604,6 +606,7 @@ export default function Settings({ page = null, find = null, via = null, entryKe
     'apple-health': () => <HealthPage key="apple-health" S={S} toast={toast} android={false} />,
     'health-connect': () => <HealthPage key="health-connect" S={S} toast={toast} android />,
     wear: () => <WearSettingsPage />,
+    'ble-hr': () => <BleHeartRateSettingsPage />,
     garmin: () => <GarminSettingsPage />,
     zepp: () => <ZeppSettingsPage />,
     gym: () => <GymReminderPage />,
