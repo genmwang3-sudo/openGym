@@ -36,6 +36,7 @@ export async function attemptOnce({ adapter, cfg, kind, payload, model, timeoutM
     model: model || null, timeoutMs, ...invokeOpts
   });
 
+  if (r.cancelled) return { ok: false, errorClass: 'cancelled', cancelled: true };
   if (r.timedOut) {
     return {
       ok: false, errorClass: 'timeout',

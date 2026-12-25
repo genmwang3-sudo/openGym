@@ -4764,7 +4764,6 @@ export default {
   "Sounds": "শব্দ",
   "Spam": "স্প্যাম",
   "Spotted something that does not belong here? Open it and tap Report.": "এমন কিছু দেখলেন যা এখানে থাকার কথা নয়? খুলে রিপোর্ট করুন-এ ট্যাপ করুন।",
-  "Stop": "থামান",
   "Stop sharing": "শেয়ার করা বন্ধ করুন",
   "Stop sharing?": "শেয়ার করা বন্ধ করবেন?",
   "Take a copy": "কপি নিন",
@@ -6272,4 +6271,12 @@ export default {
   "Could not reach {0}. Make sure heart rate broadcast is on.": "Could not reach {0}. Make sure heart rate broadcast is on.",
   "Heart rate sensor · {0} dBm": "Heart rate sensor · {0} dBm",
   "Up next: Bench Press · 80 kg × 8": "Up next: Bench Press · 80 kg × 8",
+
+  // --- AI Coach: stop & image upload ---
+  "Stop": "Stop",
+  "Stopped.": "Stopped.",
+  "Attach image": "Attach image",
+  "Remove image": "Remove image",
+  "Up to {0} images per message": "Up to {0} images per message",
+  "Please look at the attached image.": "Please look at the attached image.",
 }

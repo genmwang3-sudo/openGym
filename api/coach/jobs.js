@@ -177,7 +177,54 @@ const queue = [];
 let running = 0;
 const inflight = new Set();     // uids with a job queued or running (FR-07 single-flight)
 const forgetSeq = new Map();    // uid → bumped by every clearUser; a job carries the value it saw at enqueue
-const aborts = new Map();       // uid → AbortController of the provider call in flight, for clearUser to pull
+const aborts = new Map();       // uid → AbortController of the provider call in flight, for clearUser / cancel to pull
+const cancelledJobs = new Set(); // job ids cancelled by the user
+
+const MAX_IMAGES = 3;
+const MAX_IMAGE_BASE64 = 3_000_000;
+function cleanImages(list) {
+  if (!Array.isArray(list) || !list.length) return null;
+  const out = [];
+  for (const item of list.slice(0, MAX_IMAGES)) {
+    if (!item || typeof item !== 'object') continue;
+    let mime = typeof item.mime === 'string' ? item.mime.trim().toLowerCase() : '';
+    let base64 = typeof item.base64 === 'string' ? item.base64.replace(/\s+/g, '') : '';
+    if ((!base64 || !mime) && typeof item.dataUrl === 'string') {
+      const m = /^data:(image\/(?:jpeg|png|webp|gif));base64,([a-zA-Z0-9+/=\s]+)$/i.exec(item.dataUrl);
+      if (m) { mime = m[1].toLowerCase(); base64 = m[2].replace(/\s+/g, ''); }
+    }
+    if (!/^image\/(jpeg|png|webp|gif)$/.test(mime)) continue;
+    if (!base64 || base64.length > MAX_IMAGE_BASE64) continue;
+    out.push({ mime, base64, dataUrl: `data:${mime};base64,${base64}` });
+  }
+  return out.length ? out : null;
+}
+
+/** Cancel the user's queued or running job without recording a failure or sending a notification. */
+export function cancel(uid) {
+  const queuedIdx = queue.findIndex(j => j.uid === uid);
+  if (queuedIdx >= 0) {
+    const [q] = queue.splice(queuedIdx, 1);
+    inflight.delete(uid);
+    const rec = readUser(uid);
+    const history = [...(rec.history || []), {
+      id: q.id, kind: q.kind, trigger: q.trigger, outcome: 'cancelled', errorClass: null, at: Date.now()
+    }].slice(-HISTORY_MAX);
+    patchUser(uid, { current: null, history });
+    return { ok: true, cancelled: true };
+  }
+  const rec = readUser(uid);
+  if (rec.current) {
+    cancelledJobs.add(rec.current.id);
+    const history = [...(rec.history || []), {
+      id: rec.current.id, kind: rec.current.kind, outcome: 'cancelled', errorClass: null, at: Date.now()
+    }].slice(-HISTORY_MAX);
+    patchUser(uid, { current: null, history });
+    aborts.get(uid)?.abort();
+    return { ok: true, cancelled: true };
+  }
+  return { ok: true, cancelled: false };
+}
 
 class CoachError extends Error {
   constructor(code, message) { super(message); this.code = code; }
@@ -254,6 +301,8 @@ export function enqueue(uid, opts) {
     vitals: (opts.kind === 'ask' || opts.kind === 'review') && opts.vitals && typeof opts.vitals === 'object' ? opts.vitals : null,
     // Library routines the app found for a question (core/routine-library.js cleanHits bounds them).
     routines: opts.kind === 'ask' && Array.isArray(opts.routines) ? opts.routines.slice(0, 8) : null,
+    // Attached images kept in memory only for the provider call; never persisted to the user JSON file.
+    images: (opts.kind === 'ask' || opts.kind === 'create' || opts.kind === 'review') ? cleanImages(opts.images) : null,
     // An adapt job's exercise and reason, and the session it belongs to (so the phone can tell a
     // proposal for this workout from one for a workout that has ended).
     focus: opts.kind === 'adapt' && opts.focus && typeof opts.focus === 'object' ? { entry: opts.focus.entry, reason: opts.focus.reason } : null,
@@ -296,6 +345,7 @@ export function whyUnusable(errors) {
 }
 
 function finish(job, result) {
+  if (cancelledJobs.delete(job.id)) return;
   // One short line for the person, one detailed line for whoever runs the box. The class is
   // what the app translates; `message` is the same thing in words, for a client that does not
   // know the class yet and for the admin card. `detail` is the provider's own (redacted by the
@@ -412,8 +462,13 @@ async function execute(job) {
       adapter, cfg, kind: job.kind, payload, model: cfgStore.modelFor(cfg), timeoutMs: TIMEOUT_MS,
       // The HTTP adapters take the fetch and the abort signal they are given; the runtime
       // adapters ignore both.
-      invokeOpts: { jobDir, env, fetch: fetchFor(TIMEOUT_MS), signal: ctl.signal, maxTokens: cfg.maxOutputTokens, ...(useWeb ? { web: true } : {}) }
+      invokeOpts: {
+        jobDir, env, fetch: fetchFor(TIMEOUT_MS), signal: ctl.signal, maxTokens: cfg.maxOutputTokens,
+        ...(useWeb ? { web: true } : {}),
+        ...(job.images?.length ? { images: job.images } : {})
+      }
     });
+    if (cancelledJobs.delete(job.id) || attempt.cancelled) return;
     if (!attempt.ok) {
       // Cancelled by a forget, not failed by the provider: the log must not blame the job budget.
       const errorClass = ctl.signal.aborted ? 'forgotten' : attempt.errorClass;

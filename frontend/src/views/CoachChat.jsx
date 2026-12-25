@@ -32,7 +32,8 @@ import {
 } from '../lib/coach.js'
 import { AdaptProposal, adaptTitle } from '../components/WorkoutCoachSheet.jsx'
 import { insightsFor, sessionInsights } from '../lib/coach-insights.js'
-import { useCoachStatus, requestReview, requestDebrief, requestPlan, refinePlan, askCoach, resolvePending, cohortStats, setCohortShare, jobErrorText, awaitedJob, settleAwaited, JOB_ERRORS, agreeCadence, recheckCadence, isDeclined } from '../lib/coach-api.js'
+import { useCoachStatus, requestReview, requestDebrief, requestPlan, refinePlan, askCoach, cancelCoachJob, resolvePending, cohortStats, setCohortShare, jobErrorText, awaitedJob, settleAwaited, JOB_ERRORS, agreeCadence, recheckCadence, isDeclined } from '../lib/coach-api.js'
+import { prepareCoachImage, toApiImages, MAX_COACH_IMAGES } from '../lib/coach-images.js'
 import { AiConsentSection } from '../components/CoachConsentSheet.jsx'
 import { ActionCards, Sources } from '../components/CoachActions.jsx'
 import { CoachSeesSection } from '../components/CoachSees.jsx'
@@ -65,10 +66,12 @@ export default function CoachChat() {
   const gate = useCoachGate()
   const { job, pending, cap, loading, lastError, last, refresh, maxMessageLen } = useCoachStatus(gate.ok)
   const [text, setText] = useState('')
+  const [images, setImages] = useState([])
   // The message box opened into a tall editor (components/ChatInput.jsx); closed again on send.
   const [expanded, setExpanded] = useState(false)
   const [busy, setBusy] = useState(false)
   const endRef = useRef(null)
+  const fileRef = useRef(null)
   const prevJob = useRef(null)
   const coachMode = coachLocal?.mode
 
@@ -99,9 +102,14 @@ export default function CoachChat() {
     if (!was && !endedUnseen) return
     settleAwaited(was ? was.id : mine)
     const ms = was?.startedAt ? Date.now() - was.startedAt : 0
+    const cancelled = last?.outcome === 'cancelled'
     update(s => {
-      // A run that ended unseen has no duration worth learning from.
-      if (was) recordTiming(s, ms)
+      // A run that ended unseen or was cancelled has no duration worth learning from.
+      if (was && !cancelled) recordTiming(s, ms)
+      if (cancelled) {
+        appendChat(s, { role: 'coach', kind: 'text', text: t('Stopped.') })
+        return
+      }
       // A proposal already applied or discarded was settled on another device (#779): its reply is
       // in that device's thread, which syncs here. "Nothing I would change" would be wrong.
       const settled = last?.outcome === 'applied' || last?.outcome === 'dismissed' || last?.outcome === 'ready'
@@ -157,20 +165,58 @@ export default function CoachChat() {
   const live = pending && !(coach.log || []).some(l => l.proposalId === pending.id) ? pending : null
   const community = !!config?.coach?.community && !DEMO && !(MOBILE && coachMode === 'byok')
 
-  const send = async () => {
-    const msg = text.trim()
-    if (!msg || busy) return
+  const onPickImages = async e => {
+    const files = Array.from(e.target.files || [])
+    e.target.value = ''
+    if (!files.length) return
+    const room = Math.max(0, MAX_COACH_IMAGES - images.length)
+    if (files.length > room) toast(t('Up to {0} images per message', MAX_COACH_IMAGES))
+    const picked = files.slice(0, room)
+    if (!picked.length) return
+    const next = []
+    for (const file of picked) {
+      try { next.push(await prepareCoachImage(file)) }
+      catch { toast(t('Could not read that image')) }
+    }
+    if (next.length) setImages(cur => [...cur, ...next].slice(0, MAX_COACH_IMAGES))
+  }
+  const removeImage = id => setImages(cur => cur.filter(x => x.id !== id))
+
+  const stopJob = async () => {
+    if (busy || !job) return
     setBusy(true)
     try {
+      await cancelCoachJob()
+      await refresh()
+    } catch (e) {
+      toast(e?.message || t('Could not ask the Coach'))
+    }
+    setBusy(false)
+  }
+
+  const send = async () => {
+    const msg = text.trim()
+    if ((!msg && !images.length) || busy) return
+    setBusy(true)
+    try {
+      const promptText = msg || t('Please look at the attached image.')
+      const apiImages = toApiImages(images)
+      const thumbs = images.map(i => i.thumb).filter(Boolean)
       // A message about a proposed plan refines it. With no plan at all — the first attempt
       // failed, or nothing was ever built — the message asks for one; a review would only
       // answer that there is no workout to look at, which is how people got stuck. Anything else
       // is a question, answered in words (`ask`): "how long should I rest?" is not a request to
       // review the whole plan. A review is the chip and the menu's, as it always was.
-      if (live?.kind === 'create' || !(S.routines || []).length) await refinePlan(msg)
-      else await askCoach(msg)
-      update(s => appendChat(s, { role: 'user', kind: 'text', text: msg }))
+      if (live?.kind === 'create' || !(S.routines || []).length) {
+        if (apiImages) await refinePlan(promptText, apiImages)
+        else await refinePlan(promptText)
+      } else {
+        if (apiImages) await askCoach(promptText, apiImages)
+        else await askCoach(promptText)
+      }
+      update(s => appendChat(s, { role: 'user', kind: 'text', text: msg, ...(thumbs.length ? { thumbs } : {}) }))
       setText('')
+      setImages([])
       setExpanded(false)
       refresh()
     } catch (e) {
@@ -285,10 +331,20 @@ export default function CoachChat() {
         {!!(S.routines || []).length && <button className="qchip" onClick={pickRoutine}><Icon name="wrench" />{t('Improve a routine')}</button>}
         {community && <button className="qchip" onClick={showCohort}><Icon name="person" />{t('Compare')}</button>}
       </div>}
+      {!!images.length && <div className="composer-imgs">
+        {images.map(img => <div key={img.id} className="composer-img">
+          <img src={img.thumb || img.dataUrl} alt="" />
+          <button type="button" className="composer-img-rm" onClick={() => removeImage(img.id)} aria-label={t('Remove image')}><Icon name="xmark" /></button>
+        </div>)}
+      </div>}
       <div className={'composer-in' + (expanded ? ' tall' : '')}>
+        <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={onPickImages} />
+        <button type="button" className="attach" onClick={() => fileRef.current?.click()} disabled={!!job || busy || images.length >= MAX_COACH_IMAGES} aria-label={t('Attach image')}><Icon name="image" /></button>
         <ChatInput value={text} onChange={setText} onSend={send} placeholder={placeholder} disabled={!!job}
           maxLength={maxMessageLen || 1000} expanded={expanded} setExpanded={setExpanded} />
-        <button className="send" onClick={send} disabled={!text.trim() || busy || !!job} aria-label={t('Send')}><Icon name="arrowUp" /></button>
+        {job
+          ? <button type="button" className="send stop" onClick={stopJob} disabled={busy} aria-label={t('Stop')}><Icon name="stop" /></button>
+          : <button type="button" className="send" onClick={send} disabled={(!text.trim() && !images.length) || busy} aria-label={t('Send')}><Icon name="arrowUp" /></button>}
       </div>
       {cap?.limit > 0 && <div className="composer-cap">{t('{0} of {1} Coach runs used today', cap.used, cap.limit)}</div>}
     </div>
@@ -330,7 +386,12 @@ function Message({ m, S, profile, openSheet }) {
     </div>
   }
   if (m.kind === 'reverted' || m.kind === 'nochange' || m.kind === 'error' || m.kind === 'text') {
-    return <Bubble role={m.role} kind={m.kind} at={m.at}>{m.text}</Bubble>
+    return <Bubble role={m.role} kind={m.kind} at={m.at}>
+      {!!m.thumbs?.length && <div className="bub-imgs" style={m.text ? undefined : { marginBottom: 0 }}>
+        {m.thumbs.map((src, i) => <img key={i} src={src} alt="" />)}
+      </div>}
+      {m.text}
+    </Bubble>
   }
   return null
 }

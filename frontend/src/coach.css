@@ -192,12 +192,30 @@
   background:var(--surface);color:var(--label-2);box-shadow:0 1px 3px rgba(0,0,0,.18)
 }
 .composer textarea::placeholder{color:var(--label-3)}
+.attach{
+  width:44px;height:44px;border-radius:99px;background:var(--surface);color:var(--label-2);flex:none;
+  display:flex;align-items:center;justify-content:center;font-size:var(--fs-title3);transition:transform var(--fast),opacity var(--fast)
+}
+.attach:active{transform:scale(.92)}
+.attach:disabled{opacity:.35}
 .send{
   width:44px;height:44px;border-radius:99px;background:var(--acc);color:var(--on-acc);flex:none;
   display:flex;align-items:center;justify-content:center;font-size:var(--fs-title3);transition:transform var(--fast),opacity var(--fast)
 }
+.send.stop{background:var(--red);color:#fff}
 .send:active{transform:scale(.92)}
 .send:disabled{opacity:.3}
+.composer-imgs{max-width:560px;margin:0 auto 8px;display:flex;gap:8px;overflow-x:auto;padding:4px 2px 0;scrollbar-width:none}
+.composer-imgs::-webkit-scrollbar{display:none}
+.composer-img{position:relative;width:56px;height:56px;flex:none;border-radius:12px;overflow:visible}
+.composer-img img{width:56px;height:56px;object-fit:cover;border-radius:12px;display:block;border:1px solid var(--sep-op)}
+.composer-img-rm{
+  position:absolute;top:-5px;right:-5px;width:20px;height:20px;border-radius:99px;padding:0;
+  background:var(--label);color:var(--bg);display:flex;align-items:center;justify-content:center;
+  font-size:11px;box-shadow:0 1px 3px rgba(0,0,0,.25)
+}
+.bub-imgs{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+.bub-imgs img{max-width:160px;max-height:160px;border-radius:12px;object-fit:cover;display:block}
 .composer-cap{max-width:560px;margin:4px auto 0;text-align:center;font-size:var(--fs-caption2);color:var(--label-3)}
 
 /* menu sheet rows reuse .lrow; the cadence sub-sheet reuses Section */

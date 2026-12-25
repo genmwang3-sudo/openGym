@@ -139,7 +139,7 @@ const _requestReview = async note => DEMO ? (await demo()).demoReview(S()) : LOC
 export const requestReview = (...a) => asked(_requestReview)(...a).then(track)
 const _requestPlan = async intake => DEMO ? (await demo()).demoPlan(S(), intake) : LOCAL() ? (await local()).localPlan(S(), intake) : api('/api/coach/plan', { method: 'POST', body: JSON.stringify({ intake, lang: getLang() }) })
 export const requestPlan = (...a) => asked(_requestPlan)(...a).then(track)
-const _refinePlan = async text => DEMO ? (await demo()).demoRefine(S()) : LOCAL() ? (await local()).localRefine(S(), text) : api('/api/coach/plan', { method: 'POST', body: JSON.stringify({ refine: text, lang: getLang() }) })
+const _refinePlan = async (text, images) => DEMO ? (await demo()).demoRefine(S()) : LOCAL() ? (await local()).localRefine(S(), text, images) : api('/api/coach/plan', { method: 'POST', body: JSON.stringify({ refine: text, lang: getLang(), ...(Array.isArray(images) && images.length ? { images } : {}) }) })
 export const refinePlan = (...a) => asked(_refinePlan)(...a).then(track)
 const _requestDebrief = async workoutId => DEMO ? (await demo()).demoDebrief(S(), workoutId) : LOCAL() ? (await local()).localDebrief(S(), workoutId) : api('/api/coach/debrief', { method: 'POST', body: JSON.stringify({ workoutId: workoutId || null, lang: getLang() }) })
 export const requestDebrief = (...a) => asked(_requestDebrief)(...a).then(track)
@@ -150,14 +150,15 @@ export const requestDebrief = (...a) => asked(_requestDebrief)(...a).then(track)
 async function routinesForCoach(st, text) {
   try { return await (await import('./routine-library.js')).routineHits(st, text) } catch { return [] }
 }
-const _askCoach = async text => {
+const _askCoach = async (text, images) => {
   if (DEMO) return (await demo()).demoAsk(S(), text)
   const st = S()
   const [vitals, routines] = await Promise.all([vitalsForCoach(st), routinesForCoach(st, text)])
-  return LOCAL() ? (await local()).localAsk(st, text, todayForCoach(st), vitals, routines)
-    : api('/api/coach/ask', { method: 'POST', body: JSON.stringify({ text, today: todayForCoach(st), lang: getLang(), vitals, routines }) })
+  return LOCAL() ? (await local()).localAsk(st, text, todayForCoach(st), vitals, routines, images)
+    : api('/api/coach/ask', { method: 'POST', body: JSON.stringify({ text, today: todayForCoach(st), lang: getLang(), vitals, routines, ...(Array.isArray(images) && images.length ? { images } : {}) }) })
 }
 export const askCoach = (...a) => asked(_askCoach)(...a).then(track)
+export const cancelCoachJob = async () => DEMO ? (await demo()).demoCancel() : LOCAL() ? (await local()).localCancel() : api('/api/coach/cancel', { method: 'POST', body: '{}' })
 // "Ask the Coach" on an exercise mid-workout (the `adapt` job): `entry` is its index in the running
 // session, `reason` one of pain/busy/short/great/tired/other, `text` optional. The session goes
 // along (lib/coach-context.js) with its id, so the answer can be matched to this workout.

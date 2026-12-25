@@ -404,7 +404,7 @@ export function httpAdapter(spec) {
       const streamKey = () => `${id} ${base} ${chosen}`;
       let useStream = !!spec.stream && opts.stream !== false && !noStream.has(streamKey());
       const build = () => {
-        const b = spec.body({ model: chosen, prompt, system: system || null, schema: schema || null, maxTokens, base, ...(opts.web ? { web: true } : {}) });
+        const b = spec.body({ model: chosen, prompt, system: system || null, schema: schema || null, maxTokens, base, ...(opts.web ? { web: true } : {}), ...(Array.isArray(opts.images) && opts.images.length ? { images: opts.images } : {}) });
         return useStream ? spec.stream.body(b) : b;
       };
       // Drops the stream for this endpoint and model, remembered; true when that changed anything.
@@ -457,13 +457,17 @@ export function httpAdapter(spec) {
             return { res: r, read: bodyRead };
           }));
         } catch (e) {
-          if (e.name === 'AbortError') return { code: -1, text: '', stderr: 'timed out', timedOut: true };
+          if (e.name === 'AbortError') {
+            if (signal && signal.aborted) return { code: -1, text: '', stderr: 'cancelled', cancelled: true };
+            return { code: -1, text: '', stderr: 'timed out', timedOut: true };
+          }
           if (!gotHeaders) {
             const waited = Math.round((Date.now() - sentAt) / 1000);
             if (Date.now() - sentAt >= WAITED_MS) return { code: 1, text: '', stderr: `the connection to ${hostOf(base)} dropped while waiting for the answer (after ${waited} s): ${trim(e.message, 200)}` };
             const why = `${e.message || ''} ${e.cause && (e.cause.code || e.cause.message) || ''}`;
             if (DROPPED.test(why) && transientRetries < RETRY_DELAYS_MS.length && !(signal && signal.aborted)) {
               await sleep(opts.retryDelayMs != null ? opts.retryDelayMs : RETRY_DELAYS_MS[transientRetries], signal);
+              if (signal && signal.aborted) return { code: -1, text: '', stderr: 'cancelled', cancelled: true };
               transientRetries++;
               continue;
             }
@@ -488,6 +492,7 @@ export function httpAdapter(spec) {
           if (status === 400 && useStream && (/\bstream/i.test(msg) || (spec.compatLadder && !namedRungs(msg) && !isModelGone(status, msg))) && stopStreaming()) continue;
           if (!reasoningRefusal && RETRY_STATUSES.has(status) && transientRetries < RETRY_DELAYS_MS.length && !(signal && signal.aborted)) {
             await sleep(opts.retryDelayMs != null ? opts.retryDelayMs : RETRY_DELAYS_MS[transientRetries], signal);
+            if (signal && signal.aborted) return { code: -1, text: '', stderr: 'cancelled', cancelled: true };
             transientRetries++;
             continue;
           }
@@ -512,7 +517,7 @@ export function httpAdapter(spec) {
           if (isModelGone(status, msg) && !triedOtherModel && !(signal && signal.aborted)) {
             triedOtherModel = true;
             const next = await usableModel(chosen, { cfg, env, fetchImpl, signal });
-            if (signal && signal.aborted) return { code: -1, text: '', stderr: 'timed out', timedOut: true };
+            if (signal && signal.aborted) return { code: -1, text: '', stderr: 'cancelled', cancelled: true };
             if (next) {
               substitutes.set(substituteKey(id, base, asked), next);
               chosen = next;

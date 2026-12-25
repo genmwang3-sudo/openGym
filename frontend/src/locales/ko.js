@@ -4685,7 +4685,6 @@ export default {
   "Sounds": "소리",
   "Spam": "스팸",
   "Spotted something that does not belong here? Open it and tap Report.": "여기 어울리지 않는 걸 발견했나요? 열고 신고를 눌러 주세요.",
-  "Stop": "정지",
   "Stop sharing": "공유 중지",
   "Stop sharing?": "공유를 중지할까요?",
   "Take a copy": "사본 가져오기",
@@ -6193,4 +6192,12 @@ export default {
   "Could not reach {0}. Make sure heart rate broadcast is on.": "Could not reach {0}. Make sure heart rate broadcast is on.",
   "Heart rate sensor · {0} dBm": "Heart rate sensor · {0} dBm",
   "Up next: Bench Press · 80 kg × 8": "Up next: Bench Press · 80 kg × 8",
+
+  // --- AI Coach: stop & image upload ---
+  "Stop": "Stop",
+  "Stopped.": "Stopped.",
+  "Attach image": "Attach image",
+  "Remove image": "Remove image",
+  "Up to {0} images per message": "Up to {0} images per message",
+  "Please look at the attached image.": "Please look at the attached image.",
 }

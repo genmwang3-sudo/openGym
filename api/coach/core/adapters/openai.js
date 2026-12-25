@@ -21,11 +21,19 @@ export function chatCompletionsSpec(id, { maxTokensField = 'max_completion_token
     // llama.cpp/Ollama endpoint can reuse its KV prefix cache and only ever re-processes the
     // payload. A schema, when given, turns JSON mode into grammar-constrained decoding —
     // the answer cannot leave the shape, which is most of what the repair round used to fix.
-    body: ({ model, prompt, system, schema, maxTokens, base }) => ({
+    body: ({ model, prompt, system, schema, maxTokens, base, images }) => ({
       model,
       messages: [
         { role: 'system', content: system ? SYSTEM_PROMPT + '\n\n' + system : SYSTEM_PROMPT },
-        { role: 'user', content: prompt }
+        {
+          role: 'user',
+          content: Array.isArray(images) && images.length
+            ? [
+                { type: 'text', text: prompt },
+                ...images.map(img => ({ type: 'image_url', image_url: { url: img.dataUrl || `data:${img.mime || 'image/jpeg'};base64,${img.base64}` } }))
+              ]
+            : prompt
+        }
       ],
       ...withTemperature(typeof temperature === 'function' ? temperature({ model, base }) : temperature),
       response_format: schema
@@ -195,10 +203,18 @@ export const openaiWebSpec = {
   ...openaiSpec,
   compat: null,
   path: () => '/v1/responses',
-  body: ({ model, prompt, system, maxTokens }) => ({
+  body: ({ model, prompt, system, maxTokens, images }) => ({
     model,
     instructions: system ? SYSTEM_PROMPT + '\n\n' + system : SYSTEM_PROMPT,
-    input: prompt,
+    input: Array.isArray(images) && images.length
+      ? [{
+          role: 'user',
+          content: [
+            { type: 'input_text', text: prompt },
+            ...images.map(img => ({ type: 'input_image', image_url: img.dataUrl || `data:${img.mime || 'image/jpeg'};base64,${img.base64}` }))
+          ]
+        }]
+      : prompt,
     tools: [{ type: 'web_search' }],
     max_output_tokens: maxTokens
   }),

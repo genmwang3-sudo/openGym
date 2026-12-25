@@ -4685,7 +4685,6 @@ export default {
   "Sounds": "提示音",
   "Spam": "垃圾信息",
   "Spotted something that does not belong here? Open it and tap Report.": "发现不该出现在这里的东西？打开它，点“举报”。",
-  "Stop": "停止",
   "Stop sharing": "停止分享",
   "Stop sharing?": "停止分享？",
   "Take a copy": "领取副本",
@@ -6193,4 +6192,12 @@ export default {
   "Could not reach {0}. Make sure heart rate broadcast is on.": "连不上 {0}，请确认手表已开启心率广播。",
   "Heart rate sensor · {0} dBm": "心率传感器 · {0} dBm",
   "Up next: Bench Press · 80 kg × 8": "下一组：杠铃卧推 · 80 kg × 8",
+
+  // --- AI Coach: stop & image upload ---
+  "Stop": "终止",
+  "Stopped.": "已终止。",
+  "Attach image": "添加图片",
+  "Remove image": "移除图片",
+  "Up to {0} images per message": "每条消息最多添加 {0} 张图片",
+  "Please look at the attached image.": "请查看我附带的图片。",
 }

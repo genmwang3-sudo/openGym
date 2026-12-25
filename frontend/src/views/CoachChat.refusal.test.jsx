@@ -43,6 +43,7 @@ vi.mock('../lib/coach-api.js', () => ({
   refinePlan: vi.fn(() => Promise.resolve({})),
   requestReview: vi.fn(() => Promise.resolve({})),
   askCoach: vi.fn(() => Promise.resolve({})),
+  cancelCoachJob: vi.fn(() => Promise.resolve({ ok: true })),
   requestDebrief: vi.fn(() => Promise.resolve({})),
   requestPlan: vi.fn(() => Promise.resolve({})),
   cohortStats: vi.fn(() => Promise.resolve({ ok: false })),

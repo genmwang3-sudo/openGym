@@ -4740,7 +4740,6 @@ export default {
   "Sounds": "الأصوات",
   "Spam": "رسائل مزعجة",
   "Spotted something that does not belong here? Open it and tap Report.": "لاحظت شيئًا لا ينتمي إلى هنا؟ افتحه واضغط إبلاغ.",
-  "Stop": "إيقاف",
   "Stop sharing": "إيقاف المشاركة",
   "Stop sharing?": "إيقاف المشاركة؟",
   "Take a copy": "خذ نسخة",
@@ -6248,4 +6247,12 @@ export default {
   "Could not reach {0}. Make sure heart rate broadcast is on.": "Could not reach {0}. Make sure heart rate broadcast is on.",
   "Heart rate sensor · {0} dBm": "Heart rate sensor · {0} dBm",
   "Up next: Bench Press · 80 kg × 8": "Up next: Bench Press · 80 kg × 8",
+
+  // --- AI Coach: stop & image upload ---
+  "Stop": "Stop",
+  "Stopped.": "Stopped.",
+  "Attach image": "Attach image",
+  "Remove image": "Remove image",
+  "Up to {0} images per message": "Up to {0} images per message",
+  "Please look at the attached image.": "Please look at the attached image.",
 }

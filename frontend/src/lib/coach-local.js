@@ -105,20 +105,20 @@ export async function localStatus() {
   return { job, pending: (await loadCoachDevice()).pending || null, cap: await capState(), lastError, last, maxMessageLen: coachLimits(d).maxMessageLen }
 }
 
-export const localReview = async (S, note, vitals) => {
+export const localReview = async (S, note, vitals, images) => {
   const d = await loadCoachDevice()
-  return start(S, 'review', { note: note ? String(note).slice(0, coachLimits(d).maxMessageLen) : null, vitals: vitals || null })
+  return start(S, 'review', { note: note ? String(note).slice(0, coachLimits(d).maxMessageLen) : null, vitals: vitals || null, images: Array.isArray(images) && images.length ? images : null })
 }
 export const localPlan = (S, intake) => start(S, 'create', { intake: intake || null })
-export const localRefine = async (S, text) => {
+export const localRefine = async (S, text, images) => {
   const d = await loadCoachDevice()
   const pendingCreate = d.pending && d.pending.kind === 'create' ? d.pending : null
-  return start(S, 'create', { refine: String(text || '').slice(0, coachLimits(d).maxMessageLen), previous: pendingCreate?.bundle || null, iteration: (pendingCreate?.iteration || 1) + 1 })
+  return start(S, 'create', { refine: String(text || '').slice(0, coachLimits(d).maxMessageLen), previous: pendingCreate?.bundle || null, iteration: (pendingCreate?.iteration || 1) + 1, images: Array.isArray(images) && images.length ? images : null })
 }
 export const localDebrief = (S, workoutId) => start(S, 'debrief', { workoutId: workoutId || null })
-export const localAsk = async (S, text, today, vitals, routines) => {
+export const localAsk = async (S, text, today, vitals, routines, images) => {
   const d = await loadCoachDevice()
-  return start(S, 'ask', { note: String(text || '').slice(0, coachLimits(d).maxMessageLen), today: today || null, vitals: vitals || null, routines: routines || null })
+  return start(S, 'ask', { note: String(text || '').slice(0, coachLimits(d).maxMessageLen), today: today || null, vitals: vitals || null, routines: routines || null, images: Array.isArray(images) && images.length ? images : null })
 }
 
 // An exercise of the running session, and why it needs a rethink (the `adapt` job).
@@ -167,6 +167,19 @@ export async function localResolve(body) {
   await saveCoachDevice({ pending: d.pending?.kind === 'ask' || d.pending?.kind === 'adapt' ? waitingProposal(d.pending.prev) : null })
   return { ok: true }
 }
+export async function localCancel() {
+  if (!job) return { ok: true, cancelled: false }
+  const cur = job
+  job = null
+  const ctl = jobAbort
+  jobAbort = null
+  lastError = null
+  last = { id: cur.id, kind: cur.kind, outcome: 'cancelled', errorClass: null, at: Date.now() }
+  ctl?.abort()
+  foregroundWaiters.splice(0).forEach(f => f())
+  return { ok: true, cancelled: true }
+}
+
 export async function localForget() {
   jobAbort?.abort()
   jobAbort = null
@@ -249,7 +262,7 @@ async function start(S, kind, opts) {
   lastError = null
   // Not awaited: the screens poll, exactly as they do against a server.
   run(S, kind, opts, d, adapter, myJob, seq, ctl.signal)
-    .catch(e => { if (seq === forgetSeq) lastError = { errorClass: 'internal', detail: String(e && e.message || e) } })
+    .catch(e => { if (seq === forgetSeq && !ctl.signal.aborted) lastError = { errorClass: 'internal', detail: String(e && e.message || e) } })
     .finally(() => { if (job === myJob) job = null; if (jobAbort === ctl) jobAbort = null })
   return { job: myJob }
 }
@@ -273,26 +286,30 @@ async function run(S, kind, opts, d, adapter, myJob, seq, signal) {
   const ask = () => runPipeline({
     adapter, cfg: cfgOf(d), kind, payload,
     model, timeoutMs: timeoutFor(d.provider),
-    invokeOpts: { env: envOf(d, key), fetch: guardedFetch, signal, maxTokens: coachLimits(d).maxOutputTokens, ...(useWeb ? { web: true } : {}) }
+    invokeOpts: {
+      env: envOf(d, key), fetch: guardedFetch, signal, maxTokens: coachLimits(d).maxOutputTokens,
+      ...(useWeb ? { web: true } : {}),
+      ...(Array.isArray(opts.images) && opts.images.length ? { images: opts.images } : {})
+    }
   })
   let attempt = await ask()
-  if (seq !== forgetSeq) return
+  if (seq !== forgetSeq || signal.aborted || attempt.cancelled) return
   // Cut off because the app was in the background (#1290): once more, when it is back.
   if (!attempt.ok && DROPPED.has(attempt.errorClass) && (wentBackground || inBackground)) {
     await backInForeground()
-    if (seq !== forgetSeq) return
+    if (seq !== forgetSeq || signal.aborted) return
     wentBackground = false
     myJob.resumed = true
     if (notify && !opts.scheduled) notify({ kind: 'resumed' })
     attempt = await ask()
-    if (seq !== forgetSeq) return
+    if (seq !== forgetSeq || signal.aborted || attempt.cancelled) return
   }
   // The saved model was refused and another one answered (#758): keep that one, so the next
   // launch does not pay for the same 404 again. The setup screen shows the new name.
   const swapped = model && modelSubstitute(d.provider, cfgOf(d), model)
   if (swapped && swapped !== d.model) {
     await saveCoachDevice({ model: swapped })
-    if (seq !== forgetSeq) return
+    if (seq !== forgetSeq || signal.aborted) return
   }
   // …and the request shape that endpoint took, the same way. Only a job that got an answer
   // teaches anything: compatProfile is cleared when every fallback was refused.
@@ -301,9 +318,10 @@ async function run(S, kind, opts, d, adapter, myJob, seq, signal) {
   const had = d.compat && d.compat.provider === d.provider && d.compat.base === base && d.compat.model === used ? d.compat.steps : null
   if (JSON.stringify(steps || null) !== JSON.stringify(had || null)) {
     await saveCoachDevice({ compat: steps ? { provider: d.provider, base, model: used, steps } : null })
-    if (seq !== forgetSeq) return
+    if (seq !== forgetSeq || signal.aborted) return
   }
   if (!attempt.ok) {
+    if (signal.aborted || attempt.cancelled) return
     // There is no admin card on a phone, so the reason has to reach the person holding it:
     // the provider's own words for a refusal, the validator's for an answer that did not fit.
     const detail = attempt.detail || (Array.isArray(attempt.errors) && attempt.errors.length
@@ -315,21 +333,21 @@ async function run(S, kind, opts, d, adapter, myJob, seq, signal) {
     // waits a quarter of an hour before the schedule tries again, instead of every minute.
     if (kind === 'review' && FINAL_FAILURES.has(attempt.errorClass)) await markReviewed()
     else if (kind === 'review' && opts.scheduled) scheduledFailAt = Date.now()
-    if (seq !== forgetSeq) return
+    if (seq !== forgetSeq || signal.aborted) return
     if (notify) notify({ kind: 'failed', errorClass: attempt.errorClass, detail, scheduled: !!opts.scheduled })
     return
   }
   if (attempt.nochange) {
     last = { id: myJob.id, kind, outcome: 'nochange', errorClass: null, at: Date.now(), reading: attempt.reading }
     if (kind === 'review') await markReviewed()
-    if (seq !== forgetSeq) return
+    if (seq !== forgetSeq || signal.aborted) return
     if (notify) notify({ kind: 'nochange', reading: attempt.reading, scheduled: !!opts.scheduled })
     return
   }
   // A question whose answer is a plan or a change-set (core/ask-actions.js) waits as that kind.
   const as = attempt.kind || kind
   const prev = as === 'ask' || as === 'adapt' ? waitingProposal((await loadCoachDevice()).pending) : undefined
-  if (seq !== forgetSeq) return
+  if (seq !== forgetSeq || signal.aborted) return
   const pending = {
     id: myJob.id, kind: as, createdAt: Date.now(), expiresAt: Date.now() + PENDING_DAYS * 86400000,
     planHash: planHash(S), iteration: opts.iteration || 1,
@@ -340,7 +358,7 @@ async function run(S, kind, opts, d, adapter, myJob, seq, signal) {
     ...attempt.result
   }
   await saveCoachDevice({ pending, ...(kind === 'review' ? { reviewedAt: Date.now() } : {}) })
-  if (seq !== forgetSeq) return
+  if (seq !== forgetSeq || signal.aborted) return
   last = { id: myJob.id, kind, outcome: 'ready', errorClass: null, at: Date.now() }
   if (notify) notify({ kind: 'ready', pending, scheduled: !!opts.scheduled })
 }

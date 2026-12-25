@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { parseHTML } from 'linkedom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import CoachChat from './CoachChat.jsx'
-import { resolvePending } from '../lib/coach-api.js'
+import { resolvePending, cancelCoachJob, askCoach } from '../lib/coach-api.js'
 import { CONSENT_VERSION } from '../lib/coach.js'   // the consent a fixture grants is the current one, whatever its number
 import { effectiveRoutine } from '../lib/history.ts'
 import { todayISO } from '../lib/format.ts'
@@ -39,6 +39,8 @@ vi.mock('../lib/coach-api.js', () => ({
   useCoachStatus: () => ({ pending: mocks.pending, job: mocks.job, cap: null, loading: false, lastError: mocks.lastError, last: mocks.last, refresh: mocks.refresh, maxMessageLen: mocks.maxMessageLen }),
   resolvePending: vi.fn(() => Promise.resolve({})),
   refinePlan: vi.fn(() => Promise.resolve({})),
+  askCoach: vi.fn(() => Promise.resolve({})),
+  cancelCoachJob: vi.fn(() => Promise.resolve({ ok: true, cancelled: true })),
   requestReview: vi.fn(() => Promise.resolve({})),
   requestDebrief: vi.fn(() => Promise.resolve({})),
   cohortStats: vi.fn(() => Promise.resolve({ ok: false, enabled: true, sharing: false })),
@@ -289,5 +291,50 @@ describe('the Coach chat', () => {
     await act(async () => { root.render(React.createElement(CoachChat)) })
     expect(mocks.S.coach.chat.at(-1)).toMatchObject({ role: 'coach', kind: 'error', text: 'Provider setup error' })
     expect(container.querySelector('.pcard')).toBeTruthy()
+  })
+
+  it('shows a Stop button while a job runs, calls cancelCoachJob, and logs Stopped. when cancelled', async () => {
+    await mount(null, { id: 'j3', kind: 'ask', state: 'running', startedAt: Date.now() })
+    const stopBtn = container.querySelector('.composer .send.stop')
+    expect(stopBtn).toBeTruthy()
+    await click(stopBtn)
+    expect(cancelCoachJob).toHaveBeenCalledTimes(1)
+    mocks.job = null
+    mocks.last = { id: 'j3', kind: 'ask', outcome: 'cancelled', errorClass: null }
+    await act(async () => { root.render(React.createElement(CoachChat)) })
+    expect(mocks.S.coach.chat.at(-1)).toMatchObject({ role: 'coach', kind: 'text', text: 'Stopped.' })
+    expect(container.querySelector('.composer .send.stop')).toBeFalsy()
+  })
+
+  it('attaches an image, enables sending with empty text, forwards images to askCoach, and shows a thumbnail bubble', async () => {
+    const origFR = globalThis.FileReader
+    globalThis.FileReader = class {
+      readAsDataURL() {
+        this.result = 'data:image/jpeg;base64,YWJj'
+        this.onload?.()
+      }
+    }
+    try {
+      const S = state()
+      S.routines = [{ id: 'r1', name: 'Full body', ex: [] }]
+      await mount(null, null, { S })
+      const input = container.querySelector('input[type="file"]')
+      expect(input).toBeTruthy()
+      const file = { name: 'gym.jpg', type: 'image/jpeg' }
+      Object.defineProperty(input, 'files', { configurable: true, value: [file] })
+      await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })); await Promise.resolve() })
+      expect(container.querySelectorAll('.composer-img')).toHaveLength(1)
+      const sendBtn = container.querySelector('.composer .send')
+      expect(sendBtn.disabled).toBe(false)
+      await click(sendBtn)
+      expect(askCoach).toHaveBeenCalledWith('Please look at the attached image.', [
+        { mime: 'image/jpeg', base64: 'YWJj', dataUrl: 'data:image/jpeg;base64,YWJj' }
+      ])
+      expect(mocks.S.coach.chat.at(-1).thumbs).toEqual(['data:image/jpeg;base64,YWJj'])
+      expect(container.querySelectorAll('.composer-img')).toHaveLength(0)
+      expect(container.querySelectorAll('.bub-imgs img')).toHaveLength(1)
+    } finally {
+      globalThis.FileReader = origFR
+    }
   })
 })

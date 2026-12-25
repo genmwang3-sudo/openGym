@@ -443,3 +443,89 @@ describe('forgetting the phone Coach mid-job', () => {
     expect(s.last?.id).toBe(second.job.id)
   })
 })
+
+describe('cancel and multimodal images in local mode', () => {
+  const askAnswer = { coach_contract: 1, answer: 'Looks good.' }
+  const sampleImg = { mime: 'image/jpeg', base64: 'YWJj', dataUrl: 'data:image/jpeg;base64,YWJj' }
+
+  beforeEach(async () => {
+    _resetCoachDevice(); local._resetLocal()
+    device.data = { mode: 'byok', provider: 'openai', model: 'gpt-t', baseUrl: null }
+    wire.calls = []; secret.key = 'sk-test-1'
+  })
+
+  it('localCancel aborts the in-flight request, records outcome=cancelled, and lets a new job start', async () => {
+    let release
+    const seen = []
+    local.setNotifier(ev => seen.push(ev))
+    wire.answer = () => new Promise(r => { release = r })
+    const started = await local.localReview(state())
+    await new Promise(r => setTimeout(r, 10))
+    const sig = wire.calls[0].init.signal
+    expect(sig.aborted).toBe(false)
+
+    const res = await local.localCancel()
+    expect(res).toEqual({ ok: true, cancelled: true })
+    expect(sig.aborted).toBe(true)
+
+    const afterCancel = await local.localStatus()
+    expect(afterCancel.job).toBeNull()
+    expect(afterCancel.lastError).toBeNull()
+    expect(afterCancel.last).toMatchObject({ id: started.job.id, outcome: 'cancelled', errorClass: null })
+
+    // Late answer after cancel must not notify or overwrite state.
+    release(chat(JSON.stringify(review)))
+    await new Promise(r => setTimeout(r, 20))
+    expect(seen).toHaveLength(0)
+    expect((await local.localStatus()).pending).toBeNull()
+
+    // Starting a new job right away works normally.
+    wire.answer = chat(JSON.stringify(review))
+    await local.localReview(state())
+    const s = await settle()
+    expect(s.pending).toBeTruthy()
+    expect(s.last.outcome).toBe('ready')
+    local.setNotifier(null)
+  })
+
+  it('sends multimodal content when images are attached for openai, anthropic, and gemini', async () => {
+    // OpenAI (Chat Completions)
+    device.data = { mode: 'byok', provider: 'openai', model: 'gpt-t', baseUrl: null }
+    wire.answer = chat(JSON.stringify(askAnswer))
+    await local.localAsk(state(), 'check form', null, null, null, [sampleImg])
+    await settle()
+    expect(wire.calls[0].body.messages[1].content).toEqual([
+      { type: 'text', text: expect.stringContaining('check form') },
+      { type: 'image_url', image_url: { url: sampleImg.dataUrl } }
+    ])
+
+    // Anthropic
+    _resetCoachDevice(); local._resetLocal(); wire.calls = []
+    device.data = { mode: 'byok', provider: 'anthropic', model: 'claude-test', baseUrl: null }
+    wire.answer = { status: 200, body: { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(askAnswer) }] } }
+    await local.localAsk(state(), 'check form', null, null, null, [sampleImg])
+    await settle()
+    expect(wire.calls[0].body.messages[0].content).toEqual([
+      { type: 'text', text: expect.stringContaining('check form') },
+      { type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: 'YWJj' } }
+    ])
+
+    // Gemini
+    _resetCoachDevice(); local._resetLocal(); wire.calls = []
+    device.data = { mode: 'byok', provider: 'gemini', model: 'gemini-test', baseUrl: null }
+    wire.answer = { status: 200, body: { candidates: [{ finishReason: 'STOP', content: { parts: [{ text: JSON.stringify(askAnswer) }] } }] } }
+    await local.localAsk(state(), 'check form', null, null, null, [sampleImg])
+    await settle()
+    expect(wire.calls[0].body.contents[0].parts).toEqual([
+      { text: expect.stringContaining('check form') },
+      { inlineData: { mimeType: 'image/jpeg', data: 'YWJj' } }
+    ])
+  })
+
+  it('keeps plain-string prompt content when no images are attached', async () => {
+    wire.answer = chat(JSON.stringify(askAnswer))
+    await local.localAsk(state(), 'no image here')
+    await settle()
+    expect(typeof wire.calls[0].body.messages[1].content).toBe('string')
+  })
+})

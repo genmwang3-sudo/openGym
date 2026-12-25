@@ -4875,7 +4875,6 @@ export default {
   "Sounds": "Sons",
   "Spam": "Brossa (spam)",
   "Spotted something that does not belong here? Open it and tap Report.": "Has vist res que no hi pertoqui? Obre-ho i toca «Informa».",
-  "Stop": "Atura",
   "Stop sharing": "Deixa de compartir",
   "Stop sharing?": "Vols deixar de compartir-ho?",
   "Take a copy": "Copia-ho",
@@ -6222,4 +6221,12 @@ export default {
   "Could not reach {0}. Make sure heart rate broadcast is on.": "Could not reach {0}. Make sure heart rate broadcast is on.",
   "Heart rate sensor · {0} dBm": "Heart rate sensor · {0} dBm",
   "Up next: Bench Press · 80 kg × 8": "Up next: Bench Press · 80 kg × 8",
+
+  // --- AI Coach: stop & image upload ---
+  "Stop": "Stop",
+  "Stopped.": "Stopped.",
+  "Attach image": "Attach image",
+  "Remove image": "Remove image",
+  "Up to {0} images per message": "Up to {0} images per message",
+  "Please look at the attached image.": "Please look at the attached image.",
 }

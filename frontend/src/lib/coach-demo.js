@@ -27,6 +27,7 @@ let pending = null
 let job = null
 let timer = null
 let lastError = null    // the last job that ended without a proposal, in the server's shape
+let last = null
 
 const iso = d => d.toISOString().slice(0, 10)
 
@@ -169,12 +170,24 @@ export function demoCohort(S) {
 
 /* ---------------- the API surface the demo stands in for ---------------- */
 
-export const demoStatus = () => ({ job, pending, cap: { used: 0, limit: 0 }, lastError })
+export const demoStatus = () => ({ job, pending, cap: { used: 0, limit: 0 }, lastError, ...(last ? { last } : {}) })
+
+export const demoCancel = () => {
+  if (!job) return { ok: true, cancelled: false }
+  const cur = job
+  clearTimeout(timer)
+  timer = null
+  job = null
+  lastError = null
+  last = { id: cur.id, kind: cur.kind, outcome: 'cancelled', errorClass: null, at: Date.now() }
+  return { ok: true, cancelled: true }
+}
 
 function start(kind, make) {
   if (job) throw Object.assign(new Error(t('The Coach is already thinking about your training.')), { status: 409 })
   job = { id: 'demo-' + kind, kind, state: 'running', startedAt: Date.now() }
   lastError = null
+  last = null
   clearTimeout(timer)
   // A builder that throws still has to end the job: left uncaught, one throw kept `job` at
   // 'running' for ever and every later request answered 409 until the page was reloaded. The
