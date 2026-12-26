@@ -9,6 +9,7 @@ export interface BleHrPrefs {
   address: string
   name: string
   watchNotice: boolean
+  watchHeadsUpSec: 0 | 10 | 15
 }
 
 export interface BleDeviceInfo {
@@ -54,17 +55,20 @@ const DEFAULT_PREFS: BleHrPrefs = {
   address: '',
   name: '',
   watchNotice: true,
+  watchHeadsUpSec: 0,
 }
 
 const prefListeners = new Set<(prefs: BleHrPrefs) => void>()
 
 function sanitizePrefs(raw: unknown): BleHrPrefs {
   const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
+  const hu = Number(obj.watchHeadsUpSec)
   return {
     enabled: obj.enabled === true,
     address: typeof obj.address === 'string' ? obj.address.trim() : '',
     name: typeof obj.name === 'string' ? obj.name.trim() : '',
     watchNotice: obj.watchNotice !== false,
+    watchHeadsUpSec: hu === 10 || hu === 15 ? hu : 0,
   }
 }
 

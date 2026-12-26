@@ -3,8 +3,8 @@
 import { useEffect, useState } from 'react'
 import { t } from '../lib/i18n.js'
 import { useUI } from '../store/useUI.js'
-import { Section, Row, Switch, Button } from '../components/ui.jsx'
-import { notifyWatchNative } from '../lib/rest-alert.js'
+import { Section, Row, Switch, SelectRow, Button } from '../components/ui.jsx'
+import { notifyWatchNative, restAlertDiagnostics, openRestSystemSettings } from '../lib/rest-alert.js'
 import {
   bleHrStatus,
   bleHrRequestPermissions,
@@ -29,6 +29,8 @@ const defaultApi = {
   disconnect: bleHrDisconnect,
   addListener: bleHrAddListener,
   notifyWatch: notifyWatchNative,
+  diagnostics: restAlertDiagnostics,
+  openSystemSettings: openRestSystemSettings,
 }
 
 function stateLabel(state, bpm) {
@@ -50,8 +52,18 @@ export default function BleHeartRateSettingsPage({ api = defaultApi }) {
   const [devices, setDevices] = useState([])
   const [liveBpm, setLiveBpm] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [diag, setDiag] = useState(null)
 
   useEffect(() => onBleHrPrefs(() => setPrefs(readBleHrPrefs())), [])
+
+  useEffect(() => {
+    let gone = false
+    const loadDiag = () => api.diagnostics?.().then(res => { if (!gone && res) setDiag(res) }).catch(() => {})
+    loadDiag()
+    const onVis = () => { if (document.visibilityState === 'visible') loadDiag() }
+    document.addEventListener('visibilitychange', onVis)
+    return () => { gone = true; document.removeEventListener('visibilitychange', onVis) }
+  }, [api])
 
   useEffect(() => {
     let gone = false
@@ -181,16 +193,50 @@ export default function BleHeartRateSettingsPage({ api = defaultApi }) {
   const connState = status?.state || 'disconnected'
   const isActiveConn = connState === 'ready' || connState === 'connected' || connState === 'connecting'
 
+  const headsUpOptions = [
+    { value: 0, label: t('Off') },
+    { value: 10, label: t('10 s') },
+    { value: 15, label: t('15 s') },
+  ]
+  const openSys = target => api.openSystemSettings?.(target).catch(() => {})
+
   return <>
-    <Section footer={t('Turn on heart rate broadcast on your Honor Watch Fit 6 before starting a workout.')}>
-      <Row icon="heart" iconTint="var(--red)" title={t('Use during workouts')}>
-        <Switch checked={prefs.enabled} onChange={v => set({ enabled: v })} aria-label={t('Use during workouts')} />
-      </Row>
+    <Section title={t('Watch alerts')} footer={t('Works via watch notifications — heart rate broadcast is not required.')}>
       <Row icon="bell" iconTint="var(--orange)" title={t('Rest alerts on watch')}
         subtitle={t('Sends the next exercise and target to your watch when a rest ends.')}>
         <Switch checked={prefs.watchNotice} onChange={v => set({ watchNotice: v })} aria-label={t('Rest alerts on watch')} />
       </Row>
+      {prefs.watchNotice && (
+        <SelectRow icon="clock" iconTint="var(--purple)" title={t('Heads-up alert')}
+          value={prefs.watchHeadsUpSec}
+          options={headsUpOptions}
+          onChange={v => set({ watchHeadsUpSec: v })} />
+      )}
       <Row icon="bolt" iconTint="var(--blue)" title={t('Test watch alert')} accessory="chevron" onClick={testWatch} />
+    </Section>
+
+    {diag && <Section title={t('Alert reliability')}>
+      <Row icon="bell" iconTint={diag.notificationsEnabled ? 'var(--green)' : 'var(--yellow)'}
+        title={t('Notifications')}
+        value={diag.notificationsEnabled ? t('OK') : t('Off — tap to enable')}
+        accessory="chevron"
+        onClick={() => openSys('notifications')} />
+      <Row icon="clock" iconTint={diag.exactAlarmsAllowed ? 'var(--green)' : 'var(--yellow)'}
+        title={t('Exact alarms')}
+        value={diag.exactAlarmsAllowed ? t('OK') : t('Restricted — tap to allow')}
+        accessory="chevron"
+        onClick={() => openSys('exactAlarm')} />
+      <Row icon="bolt" iconTint={diag.ignoringBatteryOptimizations ? 'var(--green)' : 'var(--yellow)'}
+        title={t('Background battery')}
+        value={diag.ignoringBatteryOptimizations ? t('Unrestricted') : t('Optimized — tap to allow')}
+        accessory="chevron"
+        onClick={() => openSys('battery')} />
+    </Section>}
+
+    <Section title={t('Bluetooth heart rate')} footer={t('Optional. Turn on heart rate broadcast on your watch to record live heart rate.')}>
+      <Row icon="heart" iconTint="var(--red)" title={t('Use during workouts')}>
+        <Switch checked={prefs.enabled} onChange={v => set({ enabled: v })} aria-label={t('Use during workouts')} />
+      </Row>
     </Section>
 
     {prefs.address && <Section title={t('Saved sensor')}>

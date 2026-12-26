@@ -6200,4 +6200,21 @@ export default {
   "Remove image": "移除图片",
   "Up to {0} images per message": "每条消息最多添加 {0} 张图片",
   "Please look at the attached image.": "请查看我附带的图片。",
+
+  // --- Watch rest alerts & reliability check ---
+  "Watch alerts": "手表提醒",
+  "Works via watch notifications — heart rate broadcast is not required.": "通过手表消息通知发送，无需开启心率广播。",
+  "Heads-up alert": "提前预警",
+  "10 s": "提前 10 秒",
+  "15 s": "提前 15 秒",
+  "Get ready · {0}s": "准备开组 · 剩 {0} 秒",
+  "Alert reliability": "提醒体检",
+  "OK": "正常",
+  "Off — tap to enable": "未开启 · 点击前往",
+  "Exact alarms": "精确闹钟",
+  "Restricted — tap to allow": "受限 · 点击允许",
+  "Background battery": "后台电池",
+  "Unrestricted": "不受限",
+  "Optimized — tap to allow": "已优化 · 点击放行",
+  "Optional. Turn on heart rate broadcast on your watch to record live heart rate.": "可选。仅在需要记录实时心率时开启手表心率广播。",
 }

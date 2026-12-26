@@ -187,6 +187,18 @@ describe('the alarm buzz in the Android app', () => {
     expect(calls.schedule.at(-1)).toMatchObject({ sound: true, classic: false, tone: 'whistle' })
   })
 
+  it('forwards body, headsUpMs, and headsUpTitle to RestAlert.schedule when set', async () => {
+    h.platform = 'android'
+    const calls = capture()
+    const alert = await import('./rest-alert.js')
+    await alert.armRestAlert(Date.now() + 90_000, { totalSec: 90, body: 'Bench Press, 80 kg × 8', headsUpSec: 15, headsUpTitle: 'Get ready · 15s' })
+    expect(calls.schedule.at(-1)).toMatchObject({
+      body: 'Bench Press, 80 kg × 8',
+      headsUpMs: 15_000,
+      headsUpTitle: 'Get ready · 15s',
+    })
+  })
+
   it('buzzAsAlarm reaches the plugin with the pattern and answers true', async () => {
     h.platform = 'android'
     const calls = capture()

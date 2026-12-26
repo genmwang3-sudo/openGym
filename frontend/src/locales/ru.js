@@ -6204,4 +6204,21 @@ export default {
   "Remove image": "Remove image",
   "Up to {0} images per message": "Up to {0} images per message",
   "Please look at the attached image.": "Please look at the attached image.",
+
+  // --- Watch rest alerts & reliability check ---
+  "Watch alerts": "Watch alerts",
+  "Works via watch notifications — heart rate broadcast is not required.": "Works via watch notifications — heart rate broadcast is not required.",
+  "Heads-up alert": "Heads-up alert",
+  "10 s": "10 s",
+  "15 s": "15 s",
+  "Get ready · {0}s": "Get ready · {0}s",
+  "Alert reliability": "Alert reliability",
+  "OK": "OK",
+  "Off — tap to enable": "Off — tap to enable",
+  "Exact alarms": "Exact alarms",
+  "Restricted — tap to allow": "Restricted — tap to allow",
+  "Background battery": "Background battery",
+  "Unrestricted": "Unrestricted",
+  "Optimized — tap to allow": "Optimized — tap to allow",
+  "Optional. Turn on heart rate broadcast on your watch to record live heart rate.": "Optional. Turn on heart rate broadcast on your watch to record live heart rate.",
 }

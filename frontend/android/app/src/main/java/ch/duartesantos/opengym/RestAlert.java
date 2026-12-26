@@ -34,6 +34,7 @@ import org.json.JSONObject;
  */
 public final class RestAlert {
     static final String ACTION = "ch.duartesantos.opengym.action.REST_OVER";
+    static final String ACTION_HEADS_UP = "ch.duartesantos.opengym.action.REST_HEADS_UP";
     static final String ACTION_PAUSE = "ch.duartesantos.opengym.rest.PAUSE";
     static final String ACTION_MINUS = "ch.duartesantos.opengym.rest.MINUS";
     static final String ACTION_PLUS = "ch.duartesantos.opengym.rest.PLUS";
@@ -59,6 +60,8 @@ public final class RestAlert {
     // The alert's own line under its title (the set after the rest). loadLast reads it back from
     // disk in a process that was started by the countdown or a button, which has only the default.
     private static String lastBody = "";
+    private static long lastHeadsUpMs = 0L;
+    private static String lastHeadsUpTitle = "";
     // Whether the last* fields above hold the page's settings in this process. A process that was
     // started by a notification button or the countdown (the page asleep or gone) has only the
     // defaults, which ring the chime even with Sound off (#1709): loadLast reads them from disk.
@@ -75,6 +78,8 @@ public final class RestAlert {
     private static int lastInk = 0xFF0C0E12;
     static final int COUNTDOWN_ID = 41;
     static final int NOTIFICATION_ID = 42;
+    static final int HEADS_UP_NOTIFICATION_ID = 44;
+    private static final int HEADS_UP_REQUEST_OFFSET = 100;
     static final String COUNTDOWN_CHANNEL_ID = "rest-countdown";
     private static final int FLAGS = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
     private static final int RATE = RestTone.RATE;
@@ -124,6 +129,18 @@ public final class RestAlert {
                                 boolean alarmBuzz, String channelId, String visibility, String importance,
                                 boolean localOnly, String countdownTitle, long totalMs, String cues, boolean countdown,
                                 String body) {
+        schedule(ctx, at, id, title, sound, tone, vibrate, alarmBuzz, channelId, visibility, importance, localOnly,
+                countdownTitle, totalMs, cues, countdown, body, 0L, "");
+    }
+
+    /**
+     * Overload with an optional pre-rest heads-up notice (`headsUpMs` before `at`) sent to the
+     * watch so the lifter has time to get back to the equipment without interrupting the timer.
+     */
+    public static void schedule(Context ctx, long at, int id, String title, boolean sound, String tone, boolean vibrate,
+                                boolean alarmBuzz, String channelId, String visibility, String importance,
+                                boolean localOnly, String countdownTitle, long totalMs, String cues, boolean countdown,
+                                String body, long headsUpMs, String headsUpTitle) {
         alarmBuzz = vibrate && alarmBuzz;
         channelId = channelFor(channelId, vibrate);
         Intent intent = alarmIntent(ctx);
@@ -164,9 +181,12 @@ public final class RestAlert {
         lastAlarmBuzz = alarmBuzz;
         lastChannel = channelId;
         lastBody = body == null ? "" : body;
+        lastHeadsUpMs = Math.max(0L, headsUpMs);
+        lastHeadsUpTitle = headsUpTitle == null ? "" : headsUpTitle;
         lastCues = cues == null ? "" : cues;
         haveLast = true;
         remember(ctx, title, sound, tone, vibrate, alarmBuzz, channelId, visibility, importance, localOnly, countdownTitle, body);
+        scheduleHeadsUp(ctx, id, at, lastHeadsUpMs, lastHeadsUpTitle, lastBody, vibrate);
         if (countdown) startCountdown(ctx, at, totalMs, countdownTitle);
         else stopCountdown(ctx);
     }
@@ -191,6 +211,8 @@ public final class RestAlert {
             o.put("localOnly", localOnly);
             o.put("countdownTitle", countdownTitle == null ? "" : countdownTitle);
             o.put("body", body == null ? "" : body);
+            o.put("headsUpMs", lastHeadsUpMs);
+            o.put("headsUpTitle", lastHeadsUpTitle);
             o.put("pause", labPause);
             o.put("resume", labResume);
             o.put("minus", labMinus);
@@ -217,6 +239,8 @@ public final class RestAlert {
             lastAlarmBuzz = o.optBoolean("alarmBuzz", lastAlarmBuzz);
             lastChannel = o.optString("channelId", lastChannel);
             lastBody = o.optString("body", lastBody);
+            lastHeadsUpMs = Math.max(0L, o.optLong("headsUpMs", lastHeadsUpMs));
+            lastHeadsUpTitle = o.optString("headsUpTitle", lastHeadsUpTitle);
             haveLast = true;
         } catch (Exception ignored) { /* the defaults stay */ }
     }
@@ -239,7 +263,7 @@ public final class RestAlert {
                 o.optString("tone", "chime"), o.optBoolean("vibrate", true), o.optBoolean("alarmBuzz", false),
                 o.optString("channelId", CHANNEL_ID), o.optString("visibility", "public"), o.optString("importance", "high"),
                 o.optBoolean("localOnly", false), o.optString("countdownTitle", "Rest"), totalMs, "", true,
-                o.optString("body", ""));
+                o.optString("body", ""), Math.max(0L, o.optLong("headsUpMs", 0L)), o.optString("headsUpTitle", ""));
     }
 
     /** Whether the alert booked now has more after it (a chain of holds that run themselves). */
@@ -330,12 +354,63 @@ public final class RestAlert {
         lastCues = "";
         bookedAt = 0;
         stopCountdown(ctx);
+        cancelHeadsUp(ctx, id);
         AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
         PendingIntent pi = PendingIntent.getBroadcast(ctx, id, alarmIntent(ctx), FLAGS);
         am.cancel(pi);
         pi.cancel();
         NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
         nm.cancel(id);
+        nm.cancel(HEADS_UP_NOTIFICATION_ID);
+    }
+
+    private static Intent headsUpIntent(Context ctx) {
+        Intent intent = new Intent(ctx, RestAlertReceiver.class);
+        intent.setAction(ACTION_HEADS_UP);
+        return intent;
+    }
+
+    private static void scheduleHeadsUp(Context ctx, int id, long at, long headsUpMs, String title, String body, boolean vibrate) {
+        cancelHeadsUp(ctx, id);
+        if (headsUpMs <= 0L) return;
+        long fireAt = at - headsUpMs;
+        if (fireAt <= System.currentTimeMillis() + 2000L) return;
+        Intent intent = headsUpIntent(ctx);
+        intent.putExtra("at", at);
+        intent.putExtra("title", title == null || title.trim().isEmpty() ? "Get ready" : title.trim());
+        intent.putExtra("body", body == null ? "" : body);
+        intent.putExtra("vibrate", vibrate);
+        PendingIntent pi = PendingIntent.getBroadcast(ctx, id + HEADS_UP_REQUEST_OFFSET, intent, FLAGS);
+        AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+        if (am == null) return;
+        try {
+            if (canExact(am)) am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, fireAt, pi);
+            else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, fireAt, pi);
+        } catch (SecurityException e) {
+            am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, fireAt, pi);
+        }
+    }
+
+    static void cancelHeadsUp(Context ctx, int id) {
+        try {
+            AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+            if (am == null) return;
+            PendingIntent pi = PendingIntent.getBroadcast(ctx, id + HEADS_UP_REQUEST_OFFSET, headsUpIntent(ctx), FLAGS);
+            am.cancel(pi);
+            pi.cancel();
+        } catch (Exception ignored) { /* already cancelled */ }
+    }
+
+    /** Optional pre-rest heads-up notice: alerts the watch without stopping the timer or chiming. */
+    public static void fireHeadsUp(Context ctx, Intent intent) {
+        long at = intent.getLongExtra("at", 0L);
+        if (bookedAt == 0L || Math.abs(bookedAt - at) > 2000L) return;
+        if (at - System.currentTimeMillis() < 1500L) return;
+        String title = intent.getStringExtra("title");
+        if (title == null || title.trim().isEmpty()) title = "Get ready";
+        String body = resolveNotificationBody(ctx, intent.getStringExtra("body"));
+        boolean vibrate = intent.getBooleanExtra("vibrate", true);
+        postWatchNotice(ctx, HEADS_UP_NOTIFICATION_ID, title, body, vibrate);
     }
 
     /**
@@ -426,6 +501,10 @@ public final class RestAlert {
                 return;
             }
             if (lightScreen(ctx)) pokeScreen(ctx);
+            try {
+                NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+                if (nm != null) nm.cancel(HEADS_UP_NOTIFICATION_ID);
+            } catch (Exception ignored) { /* best effort */ }
             boolean vibrate = intent.getBooleanExtra("vibrate", true);
             boolean alarmBuzz = vibrate && intent.getBooleanExtra("alarmBuzz", false);
             boolean shown = showNotification(ctx, intent, alarmBuzz);
@@ -479,6 +558,22 @@ public final class RestAlert {
     static boolean exactAllowed(Context ctx) {
         try {
             return canExact((AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** Whether app notifications and the rest-over channel (once created) are enabled. */
+    static boolean restChannelEnabled(Context ctx) {
+        try {
+            NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return false;
+            if (Build.VERSION.SDK_INT >= 24 && !nm.areNotificationsEnabled()) return false;
+            if (Build.VERSION.SDK_INT >= 26) {
+                NotificationChannel ch = nm.getNotificationChannel(CHANNEL_ID);
+                if (ch != null && ch.getImportance() == NotificationManager.IMPORTANCE_NONE) return false;
+            }
+            return true;
         } catch (Exception e) {
             return false;
         }
@@ -707,6 +802,7 @@ public final class RestAlert {
         intent.putExtra("cues", lastCues);
         intent.putExtra("body", lastBody);
         bookedAt = at;
+        scheduleHeadsUp(ctx, NOTIFICATION_ID, at, lastHeadsUpMs, lastHeadsUpTitle, lastBody, lastVibrate);
         PendingIntent pi = PendingIntent.getBroadcast(ctx, NOTIFICATION_ID, intent, FLAGS);
         AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
         try {
@@ -718,6 +814,7 @@ public final class RestAlert {
     }
 
     static void cancelAlarmOnly(Context ctx, int id) {
+        cancelHeadsUp(ctx, id);
         AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
         PendingIntent pi = PendingIntent.getBroadcast(ctx, id, alarmIntent(ctx), FLAGS);
         am.cancel(pi);

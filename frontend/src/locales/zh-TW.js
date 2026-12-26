@@ -6193,4 +6193,21 @@ export default {
   "Remove image": "移除圖片",
   "Up to {0} images per message": "每則訊息最多附加 {0} 張圖片",
   "Please look at the attached image.": "請查看我附上的圖片。",
+
+  // --- Watch rest alerts & reliability check ---
+  "Watch alerts": "手錶提醒",
+  "Works via watch notifications — heart rate broadcast is not required.": "透過手錶通知發送，無需開啟心率廣播。",
+  "Heads-up alert": "提前預警",
+  "10 s": "提前 10 秒",
+  "15 s": "提前 15 秒",
+  "Get ready · {0}s": "準備開組 · 剩 {0} 秒",
+  "Alert reliability": "提醒體檢",
+  "OK": "正常",
+  "Off — tap to enable": "未開啟 · 點擊前往",
+  "Exact alarms": "精確鬧鐘",
+  "Restricted — tap to allow": "受限 · 點擊允許",
+  "Background battery": "背景電池",
+  "Unrestricted": "不受限",
+  "Optimized — tap to allow": "已最佳化 · 點擊放行",
+  "Optional. Turn on heart rate broadcast on your watch to record live heart rate.": "可選。僅在需要記錄即時心率時開啟手錶心率廣播。",
 }

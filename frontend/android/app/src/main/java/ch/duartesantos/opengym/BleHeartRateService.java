@@ -73,6 +73,9 @@ public class BleHeartRateService extends Service {
     // How many tries in a row the CPU is held for. A sensor that is gone for good (off, out of
     // range, a watch that sends nothing) would else keep the phone awake for the whole workout.
     private static final int CPU_HELD_TRIES = 4;
+    // Stop retrying an initial connection after this many consecutive failures (2+4+8+15+15s)
+    // so workouts without watch heart-rate broadcast do not spin BLE in the background.
+    private static final int MAX_INITIAL_FAILURES = 5;
 
     /** Every reading this process received. The plugin empties it when a session starts. */
     static final BleHeartRateParser.SampleBuffer BUFFER = new BleHeartRateParser.SampleBuffer();
@@ -257,6 +260,7 @@ public class BleHeartRateService extends Service {
     private String gattAddress = "";
     // From the descriptor write on: notifications are on and readings arrive.
     private boolean ready;
+    private boolean everReady;
     private int failures;
     private PowerManager.WakeLock cpu;
     // Set by a start that already told the page why the service goes with it.
@@ -274,6 +278,8 @@ public class BleHeartRateService extends Service {
         if (ACTION_SESSION.equals(action)) {
             want(intent);
             wantConnected = true;
+            everReady = false;
+            failures = 0;
             // startForegroundService promised a foreground service: in front before anything
             // else. Not there and not stopped, and Android brings the app down.
             if (!goForeground()) {
@@ -294,6 +300,8 @@ public class BleHeartRateService extends Service {
         } else if (ACTION_CONNECT.equals(action)) {
             want(intent);
             wantConnected = true;
+            everReady = false;
+            failures = 0;
             open();
         } else if (ACTION_END.equals(action)) {
             // Out of the shade; the connection stays while one is wanted and a device is set.
@@ -457,6 +465,7 @@ public class BleHeartRateService extends Service {
             return;
         }
         ready = true;
+        everReady = true;
         failures = 0;
         handler.removeCallbacks(watchdog);
         releaseCpu();
@@ -479,8 +488,18 @@ public class BleHeartRateService extends Service {
         closeGatt();
         setState("disconnected", error);
         if (!wantConnected) return;
-        long delay = failures < BACKOFF_MS.length ? BACKOFF_MS[failures] : RETRY_MS;
         failures++;
+        if (!everReady && failures >= MAX_INITIAL_FAILURES) {
+            wantConnected = false;
+            sessionActive = false;
+            sessionWid = "";
+            toldWhyItEnds = true;
+            releaseCpu();
+            setState("disconnected", "giveUp");
+            stopSelf();
+            return;
+        }
+        long delay = (failures - 1) < BACKOFF_MS.length ? BACKOFF_MS[failures - 1] : RETRY_MS;
         // Held only with Bluetooth on: then the try is a wait that must be woken from. Off, the
         // try fails at once and a lock would only burn the battery: the last one is let go. After
         // the first tries the lock is let go as well: a wait that finds the phone asleep waits

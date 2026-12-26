@@ -73,7 +73,19 @@ const bookRestEnd = (endsAt, totalSec, kind) => {
   // it (go, hold done, the next ones) are booked with it, for a phone that stays locked.
   const next = autoPeek()
   const chain = next ? chainCues({ start: 'rest', at: endsAt, name: next.label, plan: next.plan, forecast: autoForecast(next), words: autoWords }) : null
-  armRestAlert(endsAt, { title: chain ? chain.title : switching ? t('Switch sides') : restOverTitle(line), countdownTitle: switching ? t('Switch sides') : t('Rest'), totalSec, ...alertPrefs(S, switching ? null : useUI.getState().timer?.rk), ...(chain ? { cues: chain.cues } : {}) })
+  const blePrefs = readBleHrPrefs()
+  const watchOn = blePrefs.watchNotice !== false
+  const headsUpSec = (!switching && !chain && watchOn && blePrefs.watchHeadsUpSec > 0 && totalSec > blePrefs.watchHeadsUpSec + 5) ? blePrefs.watchHeadsUpSec : 0
+  const body = (!chain && !switching && line) ? line : null
+  armRestAlert(endsAt, {
+    title: chain ? chain.title : switching ? t('Switch sides') : (line ? t('Rest’s over. Next set!') : restOverTitle(line)),
+    ...(body ? { body } : {}),
+    ...(headsUpSec ? { headsUpSec, headsUpTitle: t('Get ready · {0}s', headsUpSec) } : {}),
+    countdownTitle: switching ? t('Switch sides') : t('Rest'),
+    totalSec,
+    ...alertPrefs(S, switching ? null : useUI.getState().timer?.rk),
+    ...(chain ? { cues: chain.cues } : {})
+  })
     .then(ok => {
       // Only for the rest that asked: one skipped or moved since then has booked its own end.
       const tm = useUI.getState().timer
@@ -279,7 +291,8 @@ const runRest = (set, get) => {
         alertBuzz([200, 100, 200]); get().flashTimer()
         cues.restOver()
         if (MOBILE && readBleHrPrefs().watchNotice !== false) {
-          notifyWatchNative({ title: t('Rest’s over. Next set!'), vibrate: st.vibrate !== false }).catch(() => {})
+          const line = nextLine()
+          notifyWatchNative({ title: t('Rest’s over. Next set!'), ...(line ? { body: line } : {}), vibrate: st.vibrate !== false }).catch(() => {})
         }
       }
       // The toast stays even when the rest ran out while the app was hidden: a guest, or anyone

@@ -13,7 +13,8 @@ public class RestAlertReceiver extends BroadcastReceiver {
         final Context app = context.getApplicationContext();
         new Thread(() -> {
             try {
-                RestAlert.fire(app, intent);
+                if (RestAlert.ACTION_HEADS_UP.equals(intent.getAction())) RestAlert.fireHeadsUp(app, intent);
+                else RestAlert.fire(app, intent);
             } finally {
                 pending.finish();
             }

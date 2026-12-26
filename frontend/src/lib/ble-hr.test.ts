@@ -36,13 +36,14 @@ describe('ble-hr helpers and prefs', () => {
   beforeEach(() => { localStorage.clear() })
 
   it('reads defaults and persists updates with listener notifications', () => {
-    expect(readBleHrPrefs()).toEqual({ enabled: false, address: '', name: '', watchNotice: true })
+    expect(readBleHrPrefs()).toEqual({ enabled: false, address: '', name: '', watchNotice: true, watchHeadsUpSec: 0 })
     const events: Array<{ enabled: boolean }> = []
     const off = onBleHrPrefs(p => events.push({ enabled: p.enabled }))
-    const updated = writeBleHrPrefs({ enabled: true, address: 'AA:BB:CC:11:22:33', name: 'HONOR Watch Fit 6' })
-    expect(updated).toEqual({ enabled: true, address: 'AA:BB:CC:11:22:33', name: 'HONOR Watch Fit 6', watchNotice: true })
-    expect(JSON.parse(localStorage.getItem(BLE_HR_PREFS_KEY) || '{}')).toEqual(updated)
-    expect(events).toEqual([{ enabled: true }])
+    const updated = writeBleHrPrefs({ enabled: true, address: 'AA:BB:CC:11:22:33', name: 'HONOR Watch Fit 6', watchHeadsUpSec: 15 })
+    expect(updated).toEqual({ enabled: true, address: 'AA:BB:CC:11:22:33', name: 'HONOR Watch Fit 6', watchNotice: true, watchHeadsUpSec: 15 })
+    expect(writeBleHrPrefs({ watchHeadsUpSec: 7 as 0 }).watchHeadsUpSec).toBe(0)
+    expect(JSON.parse(localStorage.getItem(BLE_HR_PREFS_KEY) || '{}')).toEqual({ ...updated, watchHeadsUpSec: 0 })
+    expect(events).toEqual([{ enabled: true }, { enabled: true }])
     off()
   })
 

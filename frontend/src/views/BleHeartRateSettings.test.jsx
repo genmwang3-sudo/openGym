@@ -5,10 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
-const mocks = vi.hoisted(() => ({ toast: vi.fn() }))
+const mocks = vi.hoisted(() => ({ toast: vi.fn(), openSheet: vi.fn() }))
 vi.mock('../store/useUI.js', () => {
-  const useUI = selector => (selector ? selector({ toast: mocks.toast }) : { toast: mocks.toast })
-  useUI.getState = () => ({ toast: mocks.toast })
+  const useUI = selector => (selector ? selector({ toast: mocks.toast, openSheet: mocks.openSheet }) : { toast: mocks.toast, openSheet: mocks.openSheet })
+  useUI.getState = () => ({ toast: mocks.toast, openSheet: mocks.openSheet })
   return { useUI }
 })
 
@@ -41,6 +41,8 @@ function makeApi(over = {}) {
     disconnect: vi.fn(async () => true),
     addListener: vi.fn(async (name, fn) => { listeners[name] = fn; return { remove: () => {} } }),
     notifyWatch: vi.fn(async () => true),
+    diagnostics: vi.fn(async () => ({ notificationsEnabled: true, exactAlarmsAllowed: false, ignoringBatteryOptimizations: false, sdkInt: 34 })),
+    openSystemSettings: vi.fn(async () => true),
     ...over,
   }
 }
@@ -90,6 +92,21 @@ describe('Settings → Watches → Bluetooth heart rate', () => {
     await act(async () => { fitRow.click() })
     expect(api.connect).toHaveBeenCalledWith({ address: 'AA:BB', name: 'HONOR Watch Fit 6' })
     expect(readBleHrPrefs()).toMatchObject({ address: 'AA:BB', name: 'HONOR Watch Fit 6', enabled: true })
+  })
+
+  it('shows Android alert reliability diagnostics and opens system settings on tap', async () => {
+    const api = makeApi()
+    await act(async () => { root.render(<BleHeartRateSettingsPage api={api} />) })
+    await flush()
+
+    expect(row('Notifications').textContent).toContain('OK')
+    expect(row('Exact alarms').textContent).toContain('Restricted')
+    expect(row('Background battery').textContent).toContain('Optimized')
+
+    await act(async () => { row('Exact alarms').click() })
+    expect(api.openSystemSettings).toHaveBeenCalledWith('exactAlarm')
+    await act(async () => { row('Background battery').click() })
+    expect(api.openSystemSettings).toHaveBeenCalledWith('battery')
   })
 
   it('is visible on Android mobile only, under Watches', () => {

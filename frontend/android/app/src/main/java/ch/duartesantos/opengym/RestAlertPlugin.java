@@ -2,6 +2,10 @@ package ch.duartesantos.opengym;
 
 import android.content.Context;
 import android.content.Intent;
+import android.net.Uri;
+import android.os.Build;
+import android.os.PowerManager;
+import android.provider.Settings;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -89,6 +93,8 @@ public class RestAlertPlugin extends Plugin {
         );
         // The line under the alert's title for the watch: the set after the rest.
         String body = call.getString("body", null);
+        long headsUpMs = number(call, "headsUpMs", 0);
+        String headsUpTitle = call.getString("headsUpTitle", "");
         RestAlert.schedule(
                 ctx.getApplicationContext(),
                 at,
@@ -109,9 +115,80 @@ public class RestAlertPlugin extends Plugin {
                 // shows the rest's countdown card (a count-in or a hold does not).
                 cuesOf(call),
                 !Boolean.FALSE.equals(call.getBoolean("countdown", Boolean.TRUE)),
-                body
+                body,
+                headsUpMs,
+                headsUpTitle
         );
         call.resolve();
+    }
+
+    /** Reports Android alert reliability settings (notifications, exact alarms, battery). */
+    @PluginMethod
+    public void diagnostics(PluginCall call) {
+        Context ctx = getContext();
+        if (ctx == null) {
+            call.reject("no context");
+            return;
+        }
+        Context app = ctx.getApplicationContext();
+        boolean ignoringBattery = true;
+        if (Build.VERSION.SDK_INT >= 23) {
+            try {
+                PowerManager pm = (PowerManager) app.getSystemService(Context.POWER_SERVICE);
+                ignoringBattery = pm != null && pm.isIgnoringBatteryOptimizations(app.getPackageName());
+            } catch (Exception e) {
+                ignoringBattery = false;
+            }
+        }
+        JSObject res = new JSObject();
+        res.put("notificationsEnabled", RestAlert.restChannelEnabled(app));
+        res.put("exactAlarmsAllowed", RestAlert.exactAllowed(app));
+        res.put("ignoringBatteryOptimizations", ignoringBattery);
+        res.put("sdkInt", Build.VERSION.SDK_INT);
+        call.resolve(res);
+    }
+
+    /** Opens the relevant Android system settings screen for alert reliability. */
+    @PluginMethod
+    public void openSystemSettings(PluginCall call) {
+        Context ctx = getContext();
+        if (ctx == null) {
+            call.reject("no context");
+            return;
+        }
+        Context app = ctx.getApplicationContext();
+        String target = call.getString("target", "appDetails");
+        String pkg = app.getPackageName();
+        Intent intent;
+        if ("notifications".equals(target) && Build.VERSION.SDK_INT >= 26) {
+            intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, pkg);
+        } else if ("exactAlarm".equals(target) && Build.VERSION.SDK_INT >= 31) {
+            intent = new Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)
+                    .setData(Uri.parse("package:" + pkg));
+        } else if ("battery".equals(target) && Build.VERSION.SDK_INT >= 23) {
+            intent = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+        } else {
+            intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                    .setData(Uri.parse("package:" + pkg));
+        }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        boolean opened = false;
+        try {
+            app.startActivity(intent);
+            opened = true;
+        } catch (Exception e) {
+            try {
+                Intent fallback = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                        .setData(Uri.parse("package:" + pkg))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                app.startActivity(fallback);
+                opened = true;
+            } catch (Exception ignored) { /* nowhere to open */ }
+        }
+        JSObject res = new JSObject();
+        res.put("opened", opened);
+        call.resolve(res);
     }
 
     /**
