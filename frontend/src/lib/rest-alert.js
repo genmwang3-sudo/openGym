@@ -48,7 +48,7 @@ export function buildCues(cues) {
     .map(c => ({ dt: Math.round(c.dt), title: c.title }))
 }
 
-export function buildRestAlert({ at, title, body = null, countdownTitle, totalSec, accent, sound = true, classic = false, tone = null, vibrate = true, alarmBuzz = false, lightScreen = true, cues = null, countdown = true, headsUpSec = 0, headsUpTitle = null, now = Date.now() } = {}) {
+export function buildRestAlert({ at, title, body = null, countdownTitle, totalSec, accent, sound = true, classic = false, tone = null, vibrate = true, alarmBuzz = false, lightScreen = true, cues = null, countdown = true, headsUpSec = 0, headsUpTitle = null, hrRecoveryBpm = 0, hrRecoveryTitle = null, now = Date.now() } = {}) {
   if (typeof at !== 'number' || !(at > now)) return null
   // Settings → Sound (#306): one of lib/sound.js REST_SOUNDS; without one, `classic` decides, as before.
   // 'u:<hash>': a sound of one's own (lib/user-sounds.js), which the native side plays from its file.
@@ -58,12 +58,15 @@ export function buildRestAlert({ at, title, body = null, countdownTitle, totalSe
   const cleanBody = typeof body === 'string' && body.trim() ? body.trim() : null
   const headsUpMs = Number.isFinite(headsUpSec) && headsUpSec > 0 ? Math.round(headsUpSec * 1000) : 0
   const cleanHeadsUpTitle = typeof headsUpTitle === 'string' && headsUpTitle.trim() ? headsUpTitle.trim() : null
+  const recoveryBpm = Number.isFinite(hrRecoveryBpm) && hrRecoveryBpm >= 25 && hrRecoveryBpm <= 250 ? Math.round(hrRecoveryBpm) : 0
+  const cleanRecoveryTitle = typeof hrRecoveryTitle === 'string' && hrRecoveryTitle.trim() ? hrRecoveryTitle.trim() : null
   return {
     id: REST_ALERT_ID,
     channelId: vibrate ? REST_CHANNEL_ID : REST_QUIET_CHANNEL_ID,
     title: title || t('Rest’s over. Next set!'),
     ...(cleanBody ? { body: cleanBody } : {}),
     ...(headsUpMs ? { headsUpMs, ...(cleanHeadsUpTitle ? { headsUpTitle: cleanHeadsUpTitle } : {}) } : {}),
+    ...(recoveryBpm ? { hrRecoveryBpm: recoveryBpm, ...(cleanRecoveryTitle ? { hrRecoveryTitle: cleanRecoveryTitle } : {}) } : {}),
     countdownTitle: countdownTitle || t('Rest'),
     pause: t('Pause'),
     resume: t('Resume'),
@@ -123,7 +126,7 @@ const restPlugin = () => pluginP || (pluginP = (async () => {
 export function armRestAlert(at, opts = {}) {
   if (!MOBILE) return Promise.resolve(false)
   const mine = ++token
-  const alert = buildRestAlert({ at, title: opts.title, body: opts.body, countdownTitle: opts.countdownTitle, totalSec: opts.totalSec, accent: opts.accent, sound: opts.sound, classic: opts.classic === true, tone: opts.tone, vibrate: opts.vibrate !== false, alarmBuzz: !!opts.alarmBuzz, lightScreen: opts.lightScreen !== false, cues: opts.cues, countdown: opts.countdown !== false, headsUpSec: opts.headsUpSec, headsUpTitle: opts.headsUpTitle })
+  const alert = buildRestAlert({ at, title: opts.title, body: opts.body, countdownTitle: opts.countdownTitle, totalSec: opts.totalSec, accent: opts.accent, sound: opts.sound, classic: opts.classic === true, tone: opts.tone, vibrate: opts.vibrate !== false, alarmBuzz: !!opts.alarmBuzz, lightScreen: opts.lightScreen !== false, cues: opts.cues, countdown: opts.countdown !== false, headsUpSec: opts.headsUpSec, headsUpTitle: opts.headsUpTitle, hrRecoveryBpm: opts.hrRecoveryBpm, hrRecoveryTitle: opts.hrRecoveryTitle })
   if (!alert) return Promise.resolve(false)
   // Outside the chain and never awaited: the alarm, its tone and the alarm buzz do not need the
   // notification permission, and a dialog left open while the phone is put away must not hold
@@ -342,6 +345,7 @@ async function deliver(alert) {
     title: alert.title,
     ...(alert.body ? { body: alert.body } : {}),
     ...(alert.headsUpMs ? { headsUpMs: alert.headsUpMs, headsUpTitle: alert.headsUpTitle || '' } : {}),
+    ...(alert.hrRecoveryBpm ? { hrRecoveryBpm: alert.hrRecoveryBpm, hrRecoveryTitle: alert.hrRecoveryTitle || '' } : {}),
     sound: alert.sound,
     classic: alert.classic,
     tone: alert.tone,

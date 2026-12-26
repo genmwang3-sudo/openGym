@@ -6264,4 +6264,11 @@ export default {
   "Unrestricted": "Unrestricted",
   "Optimized — tap to allow": "Optimized — tap to allow",
   "Optional. Turn on heart rate broadcast on your watch to record live heart rate.": "Optional. Turn on heart rate broadcast on your watch to record live heart rate.",
+
+  // --- HR recovery alert ---
+  "HR recovery alert": "HR recovery alert",
+  "≤ 110 bpm": "≤ 110 bpm",
+  "≤ 120 bpm": "≤ 120 bpm",
+  "≤ 130 bpm": "≤ 130 bpm",
+  "Heart rate ready · {0} bpm": "Heart rate ready · {0} bpm",
 }

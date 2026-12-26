@@ -95,6 +95,8 @@ public class RestAlertPlugin extends Plugin {
         String body = call.getString("body", null);
         long headsUpMs = number(call, "headsUpMs", 0);
         String headsUpTitle = call.getString("headsUpTitle", "");
+        int hrRecoveryBpm = (int) number(call, "hrRecoveryBpm", 0);
+        String hrRecoveryTitle = call.getString("hrRecoveryTitle", "");
         RestAlert.schedule(
                 ctx.getApplicationContext(),
                 at,
@@ -117,7 +119,9 @@ public class RestAlertPlugin extends Plugin {
                 !Boolean.FALSE.equals(call.getBoolean("countdown", Boolean.TRUE)),
                 body,
                 headsUpMs,
-                headsUpTitle
+                headsUpTitle,
+                hrRecoveryBpm,
+                hrRecoveryTitle
         );
         call.resolve();
     }

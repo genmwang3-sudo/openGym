@@ -107,6 +107,7 @@ describe('Settings → Watches → Bluetooth heart rate', () => {
     expect(api.openSystemSettings).toHaveBeenCalledWith('exactAlarm')
     await act(async () => { row('Background battery').click() })
     expect(api.openSystemSettings).toHaveBeenCalledWith('battery')
+    expect(row('HR recovery alert').textContent).toContain('Off')
   })
 
   it('is visible on Android mobile only, under Watches', () => {

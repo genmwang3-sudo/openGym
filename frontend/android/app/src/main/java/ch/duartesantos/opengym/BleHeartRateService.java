@@ -479,6 +479,7 @@ public class BleHeartRateService extends Service {
         if (bpm <= 0) return;
         long now = System.currentTimeMillis();
         BUFFER.add(now, bpm);
+        RestAlert.onHeartRateSample(getApplicationContext(), bpm, now);
         Listener l = listener;
         if (l != null) l.onSample(now, bpm, stateAddress, stateName);
     }

@@ -62,6 +62,14 @@ public final class RestAlert {
     private static String lastBody = "";
     private static long lastHeadsUpMs = 0L;
     private static String lastHeadsUpTitle = "";
+    static final int HR_RECOVERY_NOTIFICATION_ID = 45;
+    static final long HR_RECOVERY_MIN_ELAPSED_MS = 20_000L;
+    static final long HR_RECOVERY_MIN_REMAINING_MS = 10_000L;
+    private static final Object HR_LOCK = new Object();
+    private static volatile int restRecoveryBpm = 0;
+    private static volatile String restRecoveryTitle = "";
+    private static volatile long restStartedAt = 0L;
+    private static volatile long restRecoveryFiredForAt = 0L;
     // Whether the last* fields above hold the page's settings in this process. A process that was
     // started by a notification button or the countdown (the page asleep or gone) has only the
     // defaults, which ring the chime even with Sound off (#1709): loadLast reads them from disk.
@@ -141,6 +149,17 @@ public final class RestAlert {
                                 boolean alarmBuzz, String channelId, String visibility, String importance,
                                 boolean localOnly, String countdownTitle, long totalMs, String cues, boolean countdown,
                                 String body, long headsUpMs, String headsUpTitle) {
+        schedule(ctx, at, id, title, sound, tone, vibrate, alarmBuzz, channelId, visibility, importance, localOnly,
+                countdownTitle, totalMs, cues, countdown, body, headsUpMs, headsUpTitle, 0, "");
+    }
+
+    /**
+     * Full overload also accepting an optional heart-rate recovery target (`hrRecoveryBpm`).
+     */
+    public static void schedule(Context ctx, long at, int id, String title, boolean sound, String tone, boolean vibrate,
+                                boolean alarmBuzz, String channelId, String visibility, String importance,
+                                boolean localOnly, String countdownTitle, long totalMs, String cues, boolean countdown,
+                                String body, long headsUpMs, String headsUpTitle, int hrRecoveryBpm, String hrRecoveryTitle) {
         alarmBuzz = vibrate && alarmBuzz;
         channelId = channelFor(channelId, vibrate);
         Intent intent = alarmIntent(ctx);
@@ -183,6 +202,19 @@ public final class RestAlert {
         lastBody = body == null ? "" : body;
         lastHeadsUpMs = Math.max(0L, headsUpMs);
         lastHeadsUpTitle = headsUpTitle == null ? "" : headsUpTitle;
+        synchronized (HR_LOCK) {
+            if (countdown && hrRecoveryBpm > 0) {
+                restStartedAt = Math.max(0L, at - Math.max(0L, totalMs));
+                restRecoveryBpm = hrRecoveryBpm;
+                restRecoveryTitle = hrRecoveryTitle == null ? "" : hrRecoveryTitle;
+                restRecoveryFiredForAt = 0L;
+            } else {
+                restStartedAt = 0L;
+                restRecoveryBpm = 0;
+                restRecoveryTitle = "";
+                restRecoveryFiredForAt = 0L;
+            }
+        }
         lastCues = cues == null ? "" : cues;
         haveLast = true;
         remember(ctx, title, sound, tone, vibrate, alarmBuzz, channelId, visibility, importance, localOnly, countdownTitle, body);
@@ -213,6 +245,8 @@ public final class RestAlert {
             o.put("body", body == null ? "" : body);
             o.put("headsUpMs", lastHeadsUpMs);
             o.put("headsUpTitle", lastHeadsUpTitle);
+            o.put("hrRecoveryBpm", restRecoveryBpm);
+            o.put("hrRecoveryTitle", restRecoveryTitle);
             o.put("pause", labPause);
             o.put("resume", labResume);
             o.put("minus", labMinus);
@@ -241,6 +275,10 @@ public final class RestAlert {
             lastBody = o.optString("body", lastBody);
             lastHeadsUpMs = Math.max(0L, o.optLong("headsUpMs", lastHeadsUpMs));
             lastHeadsUpTitle = o.optString("headsUpTitle", lastHeadsUpTitle);
+            synchronized (HR_LOCK) {
+                restRecoveryBpm = Math.max(0, o.optInt("hrRecoveryBpm", restRecoveryBpm));
+                restRecoveryTitle = o.optString("hrRecoveryTitle", restRecoveryTitle);
+            }
             haveLast = true;
         } catch (Exception ignored) { /* the defaults stay */ }
     }
@@ -263,7 +301,8 @@ public final class RestAlert {
                 o.optString("tone", "chime"), o.optBoolean("vibrate", true), o.optBoolean("alarmBuzz", false),
                 o.optString("channelId", CHANNEL_ID), o.optString("visibility", "public"), o.optString("importance", "high"),
                 o.optBoolean("localOnly", false), o.optString("countdownTitle", "Rest"), totalMs, "", true,
-                o.optString("body", ""), Math.max(0L, o.optLong("headsUpMs", 0L)), o.optString("headsUpTitle", ""));
+                o.optString("body", ""), Math.max(0L, o.optLong("headsUpMs", 0L)), o.optString("headsUpTitle", ""),
+                Math.max(0, o.optInt("hrRecoveryBpm", 0)), o.optString("hrRecoveryTitle", ""));
     }
 
     /** Whether the alert booked now has more after it (a chain of holds that run themselves). */
@@ -353,6 +392,10 @@ public final class RestAlert {
     public static void cancel(Context ctx, int id) {
         lastCues = "";
         bookedAt = 0;
+        synchronized (HR_LOCK) {
+            restRecoveryBpm = 0;
+            restRecoveryFiredForAt = 0L;
+        }
         stopCountdown(ctx);
         cancelHeadsUp(ctx, id);
         AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
@@ -362,6 +405,38 @@ public final class RestAlert {
         NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
         nm.cancel(id);
         nm.cancel(HEADS_UP_NOTIFICATION_ID);
+        nm.cancel(HR_RECOVERY_NOTIFICATION_ID);
+    }
+
+    /** Pure predicate (JVM unit-testable) deciding whether a live HR sample triggers recovery alert. */
+    static boolean shouldFireHrRecovery(int bpm, long nowMs, long startedAt, long endsAt, int targetBpm, long firedForAt) {
+        return targetBpm > 0
+                && bpm >= 25 && bpm <= targetBpm
+                && endsAt > 0L
+                && firedForAt != endsAt
+                && (nowMs - startedAt) >= HR_RECOVERY_MIN_ELAPSED_MS
+                && (endsAt - nowMs) >= HR_RECOVERY_MIN_REMAINING_MS;
+    }
+
+    /** Called by BleHeartRateService for every live HR sample; posts at most once per rest. */
+    static void onHeartRateSample(Context ctx, int bpm, long nowMs) {
+        final String titleTemplate;
+        final String body;
+        final boolean vibrate;
+        synchronized (HR_LOCK) {
+            long endsAt = bookedAt;
+            if (!shouldFireHrRecovery(bpm, nowMs, restStartedAt, endsAt, restRecoveryBpm, restRecoveryFiredForAt)) {
+                return;
+            }
+            restRecoveryFiredForAt = endsAt;
+            titleTemplate = restRecoveryTitle;
+            body = lastBody;
+            vibrate = lastVibrate;
+        }
+        String title = titleTemplate.contains("{0}")
+                ? titleTemplate.replace("{0}", String.valueOf(bpm))
+                : (titleTemplate.isEmpty() ? "Heart rate ready · " + bpm + " bpm" : titleTemplate);
+        postWatchNotice(ctx, HR_RECOVERY_NOTIFICATION_ID, title, resolveNotificationBody(ctx, body), vibrate);
     }
 
     private static Intent headsUpIntent(Context ctx) {
@@ -501,9 +576,16 @@ public final class RestAlert {
                 return;
             }
             if (lightScreen(ctx)) pokeScreen(ctx);
+            synchronized (HR_LOCK) {
+                restRecoveryBpm = 0;
+                restRecoveryFiredForAt = 0L;
+            }
             try {
                 NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
-                if (nm != null) nm.cancel(HEADS_UP_NOTIFICATION_ID);
+                if (nm != null) {
+                    nm.cancel(HEADS_UP_NOTIFICATION_ID);
+                    nm.cancel(HR_RECOVERY_NOTIFICATION_ID);
+                }
             } catch (Exception ignored) { /* best effort */ }
             boolean vibrate = intent.getBooleanExtra("vibrate", true);
             boolean alarmBuzz = vibrate && intent.getBooleanExtra("alarmBuzz", false);
@@ -814,6 +896,10 @@ public final class RestAlert {
     }
 
     static void cancelAlarmOnly(Context ctx, int id) {
+        synchronized (HR_LOCK) {
+            restRecoveryBpm = 0;
+            restRecoveryFiredForAt = 0L;
+        }
         cancelHeadsUp(ctx, id);
         AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
         PendingIntent pi = PendingIntent.getBroadcast(ctx, id, alarmIntent(ctx), FLAGS);

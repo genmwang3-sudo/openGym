@@ -331,6 +331,24 @@ public class BleHeartRateParserTest {
         }
     }
 
+    @Test
+    public void hrRecoveryFiresOnceWithinWindowAndRespectsGuards() {
+        long start = 100_000L;
+        long end = 220_000L;
+        // Too early (within 20s post-set spike window).
+        assertFalse(RestAlert.shouldFireHrRecovery(110, start + 10_000L, start, end, 120, 0L));
+        // Too close to the end (<10s left).
+        assertFalse(RestAlert.shouldFireHrRecovery(110, end - 5_000L, start, end, 120, 0L));
+        // Still above threshold.
+        assertFalse(RestAlert.shouldFireHrRecovery(125, start + 40_000L, start, end, 120, 0L));
+        // Disabled (target 0).
+        assertFalse(RestAlert.shouldFireHrRecovery(105, start + 40_000L, start, end, 0, 0L));
+        // Valid trigger inside window.
+        assertTrue(RestAlert.shouldFireHrRecovery(118, start + 40_000L, start, end, 120, 0L));
+        // Never fires twice for the same rest end.
+        assertFalse(RestAlert.shouldFireHrRecovery(110, start + 50_000L, start, end, 120, end));
+    }
+
     private static void wellFormed(long[] sample) {
         assertEquals(2, sample.length);
         assertTrue("bpm " + sample[1], sample[1] >= BleHeartRateParser.MIN_BPM && sample[1] <= BleHeartRateParser.MAX_BPM);

@@ -6217,4 +6217,11 @@ export default {
   "Unrestricted": "不受限",
   "Optimized — tap to allow": "已优化 · 点击放行",
   "Optional. Turn on heart rate broadcast on your watch to record live heart rate.": "可选。仅在需要记录实时心率时开启手表心率广播。",
+
+  // --- HR recovery alert ---
+  "HR recovery alert": "心率恢复提醒",
+  "≤ 110 bpm": "≤ 110 次/分",
+  "≤ 120 bpm": "≤ 120 次/分",
+  "≤ 130 bpm": "≤ 130 次/分",
+  "Heart rate ready · {0} bpm": "心率已恢复 · {0} 次/分",
 }

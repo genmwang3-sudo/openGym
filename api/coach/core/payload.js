@@ -484,12 +484,51 @@ const fmtSet = s => {
   return (s.w != null ? s.w + 'x' : '') + (s.r != null ? s.r : '?') + eff;
 };
 
+/** Valid heart-rate summary `{ avg?, max? }` in [25, 250], or null when absent. */
+function cleanHrObj(hr) {
+  if (!hr || typeof hr !== 'object') return null;
+  const avg = Number(hr.avg);
+  const max = Number(hr.max);
+  const out = {};
+  if (Number.isFinite(avg) && avg >= 25 && avg <= 250) out.avg = Math.round(avg);
+  if (Number.isFinite(max) && max >= 25 && max <= 250) out.max = Math.round(max);
+  return (out.avg !== undefined || out.max !== undefined) ? out : null;
+}
+
+/** Compact session-level HR summary `{ avg?, max?, restAvg? }`, or null when no HR was logged. */
+function workoutHrSummary(w) {
+  let setAvgSum = 0, setAvgN = 0, max = 0, restSum = 0, restN = 0;
+  for (const en of entriesOf(w)) {
+    for (const s of setsOf(en)) {
+      const hr = cleanHrObj(s.hr);
+      if (hr) {
+        if (hr.avg !== undefined) { setAvgSum += hr.avg; setAvgN++; }
+        if (hr.max !== undefined && hr.max > max) max = hr.max;
+      }
+      const rhr = cleanHrObj(s.restHr);
+      if (rhr && rhr.avg !== undefined) { restSum += rhr.avg; restN++; }
+    }
+  }
+  const fallback = cleanHrObj(w.hr);
+  const out = {};
+  if (setAvgN > 0) out.avg = Math.round(setAvgSum / setAvgN);
+  else if (fallback?.avg !== undefined) out.avg = fallback.avg;
+  const bestMax = max || fallback?.max || 0;
+  if (bestMax > 0) out.max = bestMax;
+  if (restN > 0) out.restAvg = Math.round(restSum / restN);
+  return (out.avg !== undefined || out.max !== undefined || out.restAvg !== undefined) ? out : null;
+}
+
 /** One logged set, its numbers only. */
 function cleanSet(s) {
   const o = { done: !!s.done };
   if (isWarmupSet(s)) o.warmup = true;
   else if (s.failure === true) o.failure = true;
   for (const k of ['w', 'r', 'sec', 'min', 'speed', 'rir', 'rpe']) if (num(s[k]) !== undefined) o[k] = s[k];
+  const hr = cleanHrObj(s.hr);
+  if (hr) o.hr = hr;
+  const restHr = cleanHrObj(s.restHr);
+  if (restHr) o.restHr = restHr;
   return o;
 }
 const entriesOf = w => list(w.entries).filter(en => en && typeof en === 'object');
@@ -500,10 +539,12 @@ const targetOf = en => (en.target && typeof en.target === 'object'
 
 /** One older workout as a summary: what was done, the top set, whether targets were hit. */
 function compactWorkout(w, custom) {
+  const hr = workoutHrSummary(w);
   return {
     d: day(w.d),
     name: word(w.name, NAME_MAX),
     minutes: w.end && w.start ? Math.round((w.end - w.start) / 60000) : null,
+    ...(hr ? { hr } : {}),
     prs: list(w.prs).length,
     compact: true,
     entries: entriesOf(w).map(en => {
@@ -527,10 +568,12 @@ function compactWorkout(w, custom) {
 
 /** One workout, reduced to what a coach reads. */
 function cleanWorkout(w, custom) {
+  const hr = workoutHrSummary(w);
   return {
     d: day(w.d),
     name: word(w.name, NAME_MAX),
     minutes: w.end && w.start ? Math.round((w.end - w.start) / 60000) : null,
+    ...(hr ? { hr } : {}),
     ...(w.rating ? { rating: typeof w.rating === 'number' ? w.rating : text(String(w.rating), 20) } : {}),
     ...(w.note ? { note: String(w.note).slice(0, NOTE_MAX) } : {}),
     prs: list(w.prs).length,

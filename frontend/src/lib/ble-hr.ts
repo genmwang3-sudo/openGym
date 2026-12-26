@@ -10,6 +10,7 @@ export interface BleHrPrefs {
   name: string
   watchNotice: boolean
   watchHeadsUpSec: 0 | 10 | 15
+  hrRecoveryBpm: 0 | 110 | 120 | 130
 }
 
 export interface BleDeviceInfo {
@@ -56,6 +57,7 @@ const DEFAULT_PREFS: BleHrPrefs = {
   name: '',
   watchNotice: true,
   watchHeadsUpSec: 0,
+  hrRecoveryBpm: 0,
 }
 
 const prefListeners = new Set<(prefs: BleHrPrefs) => void>()
@@ -63,12 +65,14 @@ const prefListeners = new Set<(prefs: BleHrPrefs) => void>()
 function sanitizePrefs(raw: unknown): BleHrPrefs {
   const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
   const hu = Number(obj.watchHeadsUpSec)
+  const hr = Number(obj.hrRecoveryBpm)
   return {
     enabled: obj.enabled === true,
     address: typeof obj.address === 'string' ? obj.address.trim() : '',
     name: typeof obj.name === 'string' ? obj.name.trim() : '',
     watchNotice: obj.watchNotice !== false,
     watchHeadsUpSec: hu === 10 || hu === 15 ? hu : 0,
+    hrRecoveryBpm: hr === 110 || hr === 120 || hr === 130 ? hr : 0,
   }
 }
 

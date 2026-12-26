@@ -11,6 +11,7 @@ This is a reading, not a plan. You change nothing, add nothing, and name no exer
 - **Against last time.** Weight, reps and volume against the same exercise in `previous`. Say what moved and what did not, with the numbers. If `previous` is empty, say this is the first time this routine was logged and read it on its own.
 - **Stalls.** `aggregates.exercises[].stalls ≥ 2` is the one thing worth flagging in `watch` even when today looked fine.
 - **Duration and PRs.** `minutes` against the last few sessions; `prs` counts records set today.
+- **Heart rate**, only when `session.hr` or `sets[].hr`/`restHr` is present — mention unusually high peaks or slow between-set recovery if it helps explain pacing or fatigue; omit when absent.
 - **Body weight**, only if it is clearly moving against `coachProfile.goal` — one line, in `watch`, no diagnosis.
 - **Cohort**, only for perspective ("your best set on this is around the median here"), never as a reason to push a load.
 

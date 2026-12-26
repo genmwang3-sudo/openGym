@@ -64,14 +64,21 @@ describe('buildRestAlert', () => {
     expect(REST_QUIET_CHANNEL_ID).not.toBe(REST_CHANNEL_ID)
   })
 
-  it('carries optional body and heads-up alert settings', () => {
-    const alert = buildRestAlert({ at: now + 90_000, title: 'Rest’s over. Next set!', body: 'Bench Press, 80 kg × 8', headsUpSec: 15, headsUpTitle: 'Get ready · 15s', now })
+  it('carries optional body, heads-up, and HR recovery settings', () => {
+    const alert = buildRestAlert({
+      at: now + 90_000, title: 'Rest’s over. Next set!', body: 'Bench Press, 80 kg × 8',
+      headsUpSec: 15, headsUpTitle: 'Get ready · 15s',
+      hrRecoveryBpm: 120, hrRecoveryTitle: 'Heart rate ready · {0} bpm', now,
+    })
     expect(alert.body).toBe('Bench Press, 80 kg × 8')
     expect(alert.headsUpMs).toBe(15_000)
     expect(alert.headsUpTitle).toBe('Get ready · 15s')
+    expect(alert.hrRecoveryBpm).toBe(120)
+    expect(alert.hrRecoveryTitle).toBe('Heart rate ready · {0} bpm')
     const plain = buildRestAlert({ at: now + 90_000, now })
     expect(plain.body).toBeUndefined()
     expect(plain.headsUpMs).toBeUndefined()
+    expect(plain.hrRecoveryBpm).toBeUndefined()
   })
 
   it('refuses a deadline that has already passed', () => {

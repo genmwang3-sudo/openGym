@@ -198,6 +198,12 @@ export default function BleHeartRateSettingsPage({ api = defaultApi }) {
     { value: 10, label: t('10 s') },
     { value: 15, label: t('15 s') },
   ]
+  const recoveryOptions = [
+    { value: 0, label: t('Off') },
+    { value: 110, label: t('≤ 110 bpm') },
+    { value: 120, label: t('≤ 120 bpm') },
+    { value: 130, label: t('≤ 130 bpm') },
+  ]
   const openSys = target => api.openSystemSettings?.(target).catch(() => {})
 
   return <>
@@ -237,6 +243,10 @@ export default function BleHeartRateSettingsPage({ api = defaultApi }) {
       <Row icon="heart" iconTint="var(--red)" title={t('Use during workouts')}>
         <Switch checked={prefs.enabled} onChange={v => set({ enabled: v })} aria-label={t('Use during workouts')} />
       </Row>
+      <SelectRow icon="heart" iconTint="var(--orange)" title={t('HR recovery alert')}
+        value={prefs.hrRecoveryBpm}
+        options={recoveryOptions}
+        onChange={v => set({ hrRecoveryBpm: v })} />
     </Section>
 
     {prefs.address && <Section title={t('Saved sensor')}>

@@ -528,4 +528,23 @@ describe('cancel and multimodal images in local mode', () => {
     await settle()
     expect(typeof wire.calls[0].body.messages[1].content).toBe('string')
   })
+
+  it('includes set HR and session HR summary in Coach payloads when logged, and omits them otherwise', async () => {
+    const withHr = state()
+    withHr.workouts[0].entries[0].sets = [
+      { done: true, w: 40, r: 8, hr: { avg: 132, max: 148 }, restHr: { avg: 112, max: 125 } },
+      { done: true, w: 40, r: 8, hr: { avg: 140, max: 156 }, restHr: { avg: 118, max: 130 } },
+    ]
+    wire.answer = chat(JSON.stringify(askAnswer))
+    await local.localAsk(withHr, 'how was my pacing')
+    await settle()
+    const sent = wire.calls[0].body.messages[1].content
+    expect(sent).toContain('"hr":{"avg":136,"max":156,"restAvg":115}')
+    expect(sent).toContain('"restHr":{"avg":112,"max":125}')
+
+    _resetCoachDevice(); local._resetLocal(); wire.calls = []
+    await local.localAsk(state(), 'no hr data')
+    await settle()
+    expect(wire.calls[0].body.messages[1].content).not.toContain('"restHr"')
+  })
 })

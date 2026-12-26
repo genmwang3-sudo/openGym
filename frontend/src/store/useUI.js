@@ -76,11 +76,13 @@ const bookRestEnd = (endsAt, totalSec, kind) => {
   const blePrefs = readBleHrPrefs()
   const watchOn = blePrefs.watchNotice !== false
   const headsUpSec = (!switching && !chain && watchOn && blePrefs.watchHeadsUpSec > 0 && totalSec > blePrefs.watchHeadsUpSec + 5) ? blePrefs.watchHeadsUpSec : 0
+  const hrRecoveryBpm = (!switching && !chain && blePrefs.enabled && blePrefs.address && blePrefs.hrRecoveryBpm > 0 && totalSec >= 35) ? blePrefs.hrRecoveryBpm : 0
   const body = (!chain && !switching && line) ? line : null
   armRestAlert(endsAt, {
     title: chain ? chain.title : switching ? t('Switch sides') : (line ? t('Rest’s over. Next set!') : restOverTitle(line)),
     ...(body ? { body } : {}),
     ...(headsUpSec ? { headsUpSec, headsUpTitle: t('Get ready · {0}s', headsUpSec) } : {}),
+    ...(hrRecoveryBpm ? { hrRecoveryBpm, hrRecoveryTitle: t('Heart rate ready · {0} bpm', '{0}') } : {}),
     countdownTitle: switching ? t('Switch sides') : t('Rest'),
     totalSec,
     ...alertPrefs(S, switching ? null : useUI.getState().timer?.rk),
